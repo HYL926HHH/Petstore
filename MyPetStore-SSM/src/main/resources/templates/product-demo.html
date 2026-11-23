@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>商品展示</title>
+</head>
+<body>
+<main>
+    <h1>上架商品</h1>
+    <p th:if="${product == null}">暂无上架商品</p>
+    <table th:if="${product != null}">
+        <caption>商品信息</caption>
+        <thead>
+        <tr><th scope="col">名称</th><th scope="col">价格</th><th scope="col">库存</th></tr>
+        </thead>
+        <tbody>
+        <tr th:attr="data-product-id=${product.id}">
+            <td th:text="${product.name}"></td>
+            <td>¥<span th:text="${#numbers.formatDecimal(product.price, 1, 'NONE', 2, 'POINT')}"></span></td>
+            <td data-field="stock" th:text="${product.stock}"></td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>
