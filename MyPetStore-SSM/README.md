@@ -1,6 +1,8 @@
-# MyPetStore-SSM：一条上架商品读取闭环
+# MyPetStore-SSM 客户端
 
-本轮入口是 `GET /demo/product`。只验证真实数据库读取、Spring分层与Thymeleaf展示，不代表完整商品模块已经交付。
+- `GET /main` 是商品浏览阶段1的正式入口。游客可查看数据库驱动的两级分类、“新品上架”和“精选推荐”，并使用搜索入口。
+- `GET /demo/product` 保留为一条上架商品的最小读取闭环。下文记录该示例的分层和验证方式。
+- 首页生成 `/category`、`/category?categoryId=…`、`/category?keyword=…` 和 `/product?id=…`。列表查询和详情页面分别在阶段2、3接入。阶段1的实测结果见 [Main 验收记录](docs/verification/2026-11-23-catalog-main.md)。
 
 ## 技术与来源
 
@@ -34,11 +36,11 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 
 本机`run-local`脚本设置已验收的本机连接地址和用户名；没有提供`PETSTORE_DB_PASSWORD`时，从`.local/mysql-password`读入。它不打印密码，也不改变应用YAML的数据源配置方式。
 
-然后访问 <http://localhost:8080/demo/product>。客户端端口为8080，Session Cookie名为`PETSTORE_USER_SESSION`；本轮页面不主动建立登录Session。
+启动后访问 [商城首页](http://localhost:8080/main) 或 [最小查询示例](http://localhost:8080/demo/product)。客户端端口为8080，Session Cookie名为`PETSTORE_USER_SESSION`。首页和示例页都允许游客访问。
 
 `spring.sql.init.mode=never`，正常启动不会初始化、重建或清空数据库。若数据库尚未初始化，应先确认实例、账号与空库状态，再手动选择上级目录的`01-schema.sql`或`02-schema-with-demo.sql`之一执行一次；不得依次执行两份脚本。已经有课程数据时不要重复执行02。
 
-## 调用和职责
+## 最小查询示例的调用和职责
 
 ```text
 GET /demo/product

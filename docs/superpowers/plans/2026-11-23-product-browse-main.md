@@ -1,6 +1,6 @@
 # MyPetStore 商品浏览阶段0与 Main 实现计划
 
-> 阶段0已完成资料核对、基线验证与本地 Git 基线。阶段1须等用户说“继续”后执行。Main、Category、Product 各自实现、验收和提交后暂停。
+> 阶段0已完成资料核对、基线验证与本地 Git 基线。用户明确继续后，阶段1已完成实现与验收。Main、Category、Product 各自实现、验收和提交后暂停。
 
 **目标**　实现游客可访问的 `GET /main`，用真实分类和上架商品渲染已有首页设计。
 
@@ -50,6 +50,8 @@ ORDER BY sort_order ASC, id ASC LIMIT 4;
 | `02-schema-with-demo.sql` 第237—254行，PRD §7.2 第19页、FR-G-02 和第14章 | 现有二级分类编码均有 `_PETS` 或 `_SUPPLIES` 后缀。SQL 和管理端 PRD 未规定将来新增的任意编码如何分类 | 阶段2按已核实的编码约定处理现有课程分类。新增非约定编码的类型归属缺少依据，该部分待确定，不依赖中文名；阶段1导航按真实层级列出分类 |
 | 指导书“三、实验要求”和项目补充草案 §9 | 指导书要求提交到实验分组表中的仓库，当前资料没有分组表或已确定的远程地址 | 本轮完成本地版本。课程远程明确后，按范围推送功能分支与本轮标签 |
 
+阶段1开始时，用户确认保留价格和新品排序切换、缺位素材采用统一站内图、新增非约定分类编码的类型归属待确定，并提供课程远程 [Gitee 仓库](https://gitee.com/sakura420/petstore)。功能分支和基线标签使用该远程。
+
 后续列表参数已确定为 `categoryId`、`productType`、`keyword`、`sort`、`page`、`pageSize`，详情用 `id`。Main 的分类导航仅传 `categoryId`，搜索只传 `keyword`，两栏更多链接进入无筛选的 `/category`，商品链接传 `/product?id=...`。这些 URI 在阶段1按最终契约生成，Category 和 Product 的响应分别在阶段2、3实现，三页联动待阶段4验收。
 
 ## 阶段1请求链与文件安排
@@ -59,8 +61,8 @@ GET /main
   → HomeController.showHome(Model)
   → CatalogService.loadHome()
   → CategoryMapper.selectNavigationRows()
-     CatalogProductMapper.selectNewestOnSale()
-     CatalogProductMapper.selectFeaturedOnSale()
+     CatalogProductMapper.selectNewestOnSale("ON_SALE")
+     CatalogProductMapper.selectFeaturedOnSale("ON_SALE")
   → MySQL category 和 product
   → 两级导航及两个商品列表放入 Model
   → Thymeleaf Main.html → HTML
@@ -73,7 +75,7 @@ GET /main
 | `src/main/java/com/mypetstore/catalog/CategoryMapper.java`、`CategoryRow.java` | 一次查出 `id,parent_id,name,code`，使用 `sort_order,id` 稳定排序，按真实父子 ID 组织导航。 |
 | `src/main/java/com/mypetstore/catalog/CatalogProductMapper.java`、`CatalogProductRow.java` | 两条固定顺序及 LIMIT 的 SELECT，绑定 ON_SALE，映射 ID、名称、封面、价格、库存及卡片需要的简介。金额用 BigDecimal，商品 ID 用 Long。 |
 | `src/main/java/com/mypetstore/catalog/CatalogImageResolver.java` | 将有效且实际存在的站内资源路径交给模板，给缺失或无效路径返回同一个站内占位。 |
-| `src/main/java/com/mypetstore/catalog/CatalogErrorHandler.java`、`src/main/resources/templates/catalog/error.html` | 浏览页面通用失败响应。阶段1处理首页技术故障，保留重试链接及 HTTP 500。后续阶段扩展400/404。既有演示错误处理保持原约定。 |
+| `src/main/java/com/mypetstore/catalog/CatalogErrorHandler.java`、`src/main/resources/templates/error/500.html` | 浏览页面通用失败响应。阶段1处理首页技术故障，保留重试链接及 HTTP 500。后续阶段扩展400/404。既有演示错误处理保持原约定。 |
 | `src/main/resources/templates/Main.html`、`templates/catalog/fragments.html` | 由原型提取首页和通用导航。Thymeleaf 用 `th:text` 及站内 URL 表达式生成结果，价格两位小数，两栏保留独立标题与空状态。 |
 | `src/main/resources/static/css/catalog.css`、`static/images/` | 保存需要的样式、品牌横幅和现有图片。图片路径保持 SQL 的 `images/...` 结构，用已存在的 `images/logo.png` 作为统一占位。保留本地字体回退，按两个指定宽度检查导航和卡片。 |
 | `src/test/java/com/mypetstore/catalog/HomePageMvcTest.java` | 验证真实 Controller、Service、Thymeleaf 的 HTTP 和页面行为；替换数据库 Mapper。 |
@@ -83,9 +85,9 @@ GET /main
 
 ## 阶段1验收与提交步骤
 
-- [ ] 编写聚焦的 MVC 测试，覆盖200正常与空态、两个列表允许重复、数量不足、真实分类 ID 链接、搜索入口、名称转义、游客徽标、缺图和500响应。记录早期失败所缺的接口或行为。
-- [ ] 按上表接通三个只读 Mapper 查询、Service 和正式模板。检查首页没有模拟商品和前端业务脚本。
-- [ ] 用固定 JDK27 执行现有测试与新增 MVC 测试。用真实 MySQL 连接，从同库 SELECT 和 `GET /main` 分别取得两栏顺序及字段，核对3/4上限、稳定 ID 顺序、可见性、真实两级分类、封面和金额。
-- [ ] 在明确隔离的临时数据环境验证不足、空集及上架零库存。若无法准备隔离数据，记录 MVC 与真实库各自已验证的范围，把缺少的真实数据场景标为未验证。用专门的不可用数据库地址验证技术故障500。共享课程库保持只读。
-- [ ] 用 Chrome 或 Edge 在 1366×768、1920×1080 检查首页搜索、导航、卡片、空状态与图片占位，核对关键控件可见并可操作。Category 和 Product 未完成期间，只核对这些链接的目的 URL。浏览前后用目标表的只读摘要检查数据变化。
-- [ ] 记录每项预期、实际结果、证据和状态，回归 `/demo/product`，检查暂存差异后提交阶段1。暂停并等待用户指示。
+- [x] 在实现前确认真实 `/main` 返回404，新增测试首次运行因缺少首页类型未编译。实现后覆盖200正常与空态、两栏重复、数量不足、真实分类 ID 链接、搜索入口、名称转义、游客徽标、缺图和500响应。
+- [x] 接通三个只读 Mapper 查询、Service 和正式模板。核对首页无模拟商品和前端业务脚本。
+- [x] 用固定 JDK27 执行现有和新增 MVC 测试，并对比共享 MySQL SELECT 与 `GET /main`，核对两栏、真实分类、封面及金额。
+- [x] 验证隔离 MySQL 里的空集、少量、重复、零库存、下架和封面。用专门的不可用连接验证技术故障500。共享库保持只读。
+- [x] 用 Chrome 在 1366×768、1920×1080 核对首页搜索、分类、商品和图片占位。空结果的响应通过 MVC 和隔离 MySQL 验证。浏览前后用目标表的只读摘要检查数据变化。
+- [x] 记录实际证据、回归 `/demo/product` 并按阶段保存版本。[首页验收记录](../../../MyPetStore-SSM/docs/verification/2026-11-23-catalog-main.md)
