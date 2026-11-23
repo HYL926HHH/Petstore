@@ -2,7 +2,8 @@
 
 - `GET /main` 是商品浏览阶段1的正式入口。游客可查看数据库驱动的两级分类、“新品上架”和“精选推荐”，并使用搜索入口。
 - `GET /demo/product` 保留为一条上架商品的最小读取闭环。下文记录该示例的分层和验证方式。
-- 首页生成 `/category`、`/category?categoryId=…`、`/category?keyword=…` 和 `/product?id=…`。列表查询和详情页面分别在阶段2、3接入。阶段1的实测结果见 [Main 验收记录](docs/verification/2026-11-23-catalog-main.md)。
+- `GET /category` 是阶段2的商品列表。支持两级分类范围、类型筛选、商品名称搜索、四种排序和后端分页。
+- 商品卡片生成 `/product?id=…`，详情页将于阶段3接入。验收记录见 [Main](docs/verification/2026-11-23-catalog-main.md) 和 [Category](docs/verification/2026-11-23-catalog-category.md)。
 
 ## 技术与来源
 
@@ -36,9 +37,22 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 
 本机`run-local`脚本设置已验收的本机连接地址和用户名；没有提供`PETSTORE_DB_PASSWORD`时，从`.local/mysql-password`读入。它不打印密码，也不改变应用YAML的数据源配置方式。
 
-启动后访问 [商城首页](http://localhost:8080/main) 或 [最小查询示例](http://localhost:8080/demo/product)。客户端端口为8080，Session Cookie名为`PETSTORE_USER_SESSION`。首页和示例页都允许游客访问。
+启动后访问 [商城首页](http://localhost:8080/main)、[商品列表](http://localhost:8080/category) 或 [最小查询示例](http://localhost:8080/demo/product)。客户端端口为8080，Session Cookie名为`PETSTORE_USER_SESSION`。这些页面都允许游客访问。
 
 `spring.sql.init.mode=never`，正常启动不会初始化、重建或清空数据库。若数据库尚未初始化，应先确认实例、账号与空库状态，再手动选择上级目录的`01-schema.sql`或`02-schema-with-demo.sql`之一执行一次；不得依次执行两份脚本。已经有课程数据时不要重复执行02。
+
+## 商品列表参数
+
+| 参数 | 允许值与默认值 |
+| --- | --- |
+| `categoryId` | 可选，一、二级分类 ID。格式合法但分类不可用时返回404。 |
+| `productType` | `ALL`（默认）、`PETS`、`SUPPLIES`。直接访问识别到类型的二级分类时，界面选中对应类型。 |
+| `keyword` | 商品名称包含匹配，去掉首尾空白，空值等同全量名称，最多120字符。`%` 和 `_` 等特殊字符按字面匹配。 |
+| `sort` | `DEFAULT`（默认）、`PRICE_ASC`、`PRICE_DESC`、`NEWEST`。 |
+| `page` | 默认1，合法整数小于1时归一为1，超过末页显示空结果和返回有效页链接。 |
+| `pageSize` | 默认6，只接受1—50。 |
+
+类型和排序选好后点击“查询”，搜索由“搜索”按钮提交。切换条件回到第1页，翻页保留当前条件。
 
 ## 最小查询示例的调用和职责
 

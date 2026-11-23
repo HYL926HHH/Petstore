@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <body>
-<header class="home-header" th:fragment="header(active, keyword)">
+<header class="home-header" th:fragment="header(active, keyword, searchState)">
     <div class="site-header__top">
         <a class="brand" th:href="@{/main}">
             <img th:src="@{/images/logo.png}" alt="" />
@@ -17,15 +17,22 @@
     </div>
     <div class="home-search">
         <form th:action="@{/category}" method="get" role="search">
+            <th:block th:if="${searchState != null}">
+                <input type="hidden" name="categoryId" th:if="${searchState.categoryId() != null}"
+                       th:value="${searchState.categoryId()}" />
+                <input type="hidden" name="productType" th:value="${searchState.productType()}" />
+                <input type="hidden" name="sort" th:value="${searchState.sort()}" />
+                <input type="hidden" name="pageSize" th:value="${searchState.pageSize()}" />
+            </th:block>
             <input type="text" name="keyword" placeholder="搜索商品名称" aria-label="搜索商品名称"
-                   maxlength="120" th:value="${keyword}" />
+                   th:value="${keyword}" />
             <button type="submit">搜索</button>
         </form>
         <span class="pending">会员登录<small>尚未开放</small></span>
     </div>
 </header>
 
-<a class="product-card" th:fragment="productCard(card)" th:href="@{/product(id=${card.id()})}">
+<a class="product-card" th:fragment="productCard(card, showStockCount)" th:href="@{/product(id=${card.id()})}">
     <span class="card-media">
         <img th:src="@{${card.imagePath()}}" th:alt="${card.name()}"
              th:classappend="${card.imagePath() == '/images/logo.png'} ? 'is-placeholder'" />
@@ -35,6 +42,8 @@
         <p class="card-summary" th:if="${card.summary() != null}" th:text="${card.summary()}">简介</p>
         <strong class="card-price" th:text="${'¥' + #numbers.formatDecimal(card.price(), 1, 'NONE', 2, 'POINT')}">¥0.00</strong>
         <span class="card-stock" th:if="${card.stock() == 0}">售罄</span>
+        <span class="card-stock in-stock" th:if="${showStockCount and card.stock() > 0}"
+              th:text="|库存 ${card.stock()} 件|">库存</span>
     </div>
 </a>
 </body>

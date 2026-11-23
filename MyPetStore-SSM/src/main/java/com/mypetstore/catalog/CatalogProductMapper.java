@@ -25,4 +25,9 @@ public interface CatalogProductMapper {
             LIMIT 4
             """)
     List<CatalogProductRow> selectFeaturedOnSale(@Param("status") String status);
+
+    long countCatalog(@Param("filter") CatalogProductFilter filter);
+
+    List<CatalogProductRow> selectCatalog(@Param("filter") CatalogProductFilter filter,
+                                         @Param("offset") long offset, @Param("pageSize") int pageSize);
 }

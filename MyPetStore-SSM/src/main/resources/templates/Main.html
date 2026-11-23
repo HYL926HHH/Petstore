@@ -8,7 +8,7 @@
 </head>
 <body class="home-page">
 <div class="home-shell">
-    <header th:replace="~{catalog/fragments :: header('main', '')}"></header>
+    <header th:replace="~{catalog/fragments :: header('main', '', null)}"></header>
     <main class="home-main">
         <section class="home-hero" aria-labelledby="hero-title">
             <img th:src="@{/images/products/K9-RTV-11/1.jpg}" alt="" />
@@ -41,7 +41,7 @@
             <p class="empty-state" th:if="${#lists.isEmpty(home.newest())}">暂无上架商品</p>
             <div class="new-grid" th:unless="${#lists.isEmpty(home.newest())}">
                 <article th:each="card : ${home.newest()}"
-                         th:insert="~{catalog/fragments :: productCard(${card})}"
+                         th:insert="~{catalog/fragments :: productCard(${card}, false)}"
                          th:attr="data-product-id=${card.id()}"></article>
             </div>
         </section>
@@ -62,7 +62,7 @@
             <p class="empty-state" th:if="${#lists.isEmpty(home.featured())}">暂无上架商品</p>
             <div class="recommend-grid" th:unless="${#lists.isEmpty(home.featured())}">
                 <article th:each="card : ${home.featured()}"
-                         th:insert="~{catalog/fragments :: productCard(${card})}"
+                         th:insert="~{catalog/fragments :: productCard(${card}, false)}"
                          th:attr="data-product-id=${card.id()}"></article>
             </div>
         </section>
