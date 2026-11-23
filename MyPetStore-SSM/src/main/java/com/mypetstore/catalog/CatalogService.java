@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mypetstore.catalog.CategoryQuery.ProductType;
 
 import static com.mypetstore.catalog.CatalogRequestException.Reason.CATEGORY_UNAVAILABLE;
+import static com.mypetstore.catalog.CatalogRequestException.Reason.PRODUCT_UNAVAILABLE;
 
 @Service
 public class CatalogService {
@@ -76,6 +77,25 @@ public class CatalogService {
         List<CatalogCard> page = effective.offset() < total
                 ? cards(products.selectCatalog(filter, effective.offset(), effective.pageSize())) : List.of();
         return new CategoryPage(effective, roots, root, child, page, total);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ProductDetailPage loadProduct(long id) {
+        ProductDetailRow product = products.selectDetail(id, ON_SALE);
+        if (product == null) {
+            throw new CatalogRequestException(PRODUCT_UNAVAILABLE, "商品不存在或已下架。");
+        }
+        if (product.rootId() == null) {
+            throw new IllegalStateException("商品的两级分类路径不完整。");
+        }
+
+        ProductDetailPage.Image cover = new ProductDetailPage.Image(
+                null, images.resolve(product.coverImage()), product.name() + "封面");
+        List<ProductDetailPage.Image> gallery = products.selectGallery(id).stream()
+                .map(row -> new ProductDetailPage.Image(row.id(), images.resolve(row.imagePath()),
+                        row.altText() == null || row.altText().isBlank() ? product.name() + "相册图片" : row.altText()))
+                .toList();
+        return new ProductDetailPage(product, cover, gallery);
     }
 
     private static List<Long> allowedCategories(List<CategoryRow> rows, Map<Long, CategoryRow> roots,

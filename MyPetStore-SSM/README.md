@@ -3,7 +3,8 @@
 - `GET /main` 是商品浏览阶段1的正式入口。游客可查看数据库驱动的两级分类、“新品上架”和“精选推荐”，并使用搜索入口。
 - `GET /demo/product` 保留为一条上架商品的最小读取闭环。下文记录该示例的分层和验证方式。
 - `GET /category` 是阶段2的商品列表。支持两级分类范围、类型筛选、商品名称搜索、四种排序和后端分页。
-- 商品卡片生成 `/product?id=…`，详情页将于阶段3接入。验收记录见 [Main](docs/verification/2026-11-23-catalog-main.md) 和 [Category](docs/verification/2026-11-23-catalog-category.md)。
+- `GET /product?id=…` 是阶段3的单 SKU 详情，从首页或列表的商品卡片进入。展示上架商品、分类路径、封面相册、价格、库存和文本详情。
+- 验收记录见 [Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md)。
 
 ## 技术与来源
 
@@ -53,6 +54,10 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | `pageSize` | 默认6，只接受1—50。 |
 
 类型和排序选好后点击“查询”，搜索由“搜索”按钮提交。切换条件回到第1页，翻页保留当前条件。
+
+## 商品详情参数
+
+`id` 为必填的商品 ID，对应 `product.id`。课程演示数据中 [商品 3](http://localhost:8080/product?id=3) 有可切换的相册。ID 缺失、格式错误或超出 BIGINT 范围返回400。不存在或下架返回404。数量框默认1，可选择1—99的整数，加购按钮当前禁用。
 
 ## 最小查询示例的调用和职责
 

@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.ModelAndView;
 
 @Slf4j
-@ControllerAdvice(assignableTypes = {HomeController.class, CategoryController.class})
+@ControllerAdvice(assignableTypes = {HomeController.class, CategoryController.class, ProductDetailController.class})
 public class CatalogErrorHandler {
     @ExceptionHandler(CatalogRequestException.class)
     public ModelAndView handleRequestError(CatalogRequestException error) {
@@ -21,6 +21,10 @@ public class CatalogErrorHandler {
             case CATEGORY_UNAVAILABLE -> {
                 response.setStatus(HttpStatus.NOT_FOUND);
                 response.addObject("title", "分类不可用");
+            }
+            case PRODUCT_UNAVAILABLE -> {
+                response.setStatus(HttpStatus.NOT_FOUND);
+                response.addObject("title", "商品不可用");
             }
         }
         response.addObject("message", error.getMessage());

@@ -30,4 +30,8 @@ public interface CatalogProductMapper {
 
     List<CatalogProductRow> selectCatalog(@Param("filter") CatalogProductFilter filter,
                                          @Param("offset") long offset, @Param("pageSize") int pageSize);
+
+    ProductDetailRow selectDetail(@Param("id") long id, @Param("status") String status);
+
+    List<ProductImageRow> selectGallery(@Param("productId") long productId);
 }

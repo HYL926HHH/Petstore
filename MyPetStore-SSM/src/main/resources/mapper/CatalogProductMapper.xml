@@ -36,4 +36,20 @@
         </choose>
         LIMIT #{pageSize} OFFSET #{offset}
     </select>
+
+    <select id="selectDetail" resultType="com.mypetstore.catalog.ProductDetailRow">
+        SELECT p.id, p.sku, p.name, p.summary, p.description, p.cover_image AS coverImage, p.price, p.stock,
+               root.id AS rootId, root.name AS rootName, child.id AS childId, child.name AS childName
+        FROM product p
+        JOIN category child ON child.id = p.category_id
+        LEFT JOIN category root ON root.id = child.parent_id AND root.parent_id IS NULL
+        WHERE p.id = #{id} AND p.status = #{status}
+    </select>
+
+    <select id="selectGallery" resultType="com.mypetstore.catalog.ProductImageRow">
+        SELECT id, image_path AS imagePath, alt_text AS altText
+        FROM product_image
+        WHERE product_id = #{productId}
+        ORDER BY sort_order ASC, id ASC
+    </select>
 </mapper>
