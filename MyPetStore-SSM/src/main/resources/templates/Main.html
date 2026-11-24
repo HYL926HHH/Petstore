@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 商城首页</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body class="home-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('main', '', null)}"></header>
+    <main class="home-main">
+        <section class="home-hero" aria-labelledby="hero-title">
+            <img th:src="@{/images/products/K9-RTV-11/1.jpg}" alt="" />
+            <div class="home-hero__content">
+                <h1 id="hero-title">给毛孩子的生活，<br />多一点认真。</h1>
+                <a class="home-primary" th:href="@{/category}">立即选购 <span aria-hidden="true">→</span></a>
+            </div>
+        </section>
+
+        <nav class="category-strip" aria-label="商品分类">
+            <p class="empty-state" th:if="${#lists.isEmpty(home.categories())}">暂无商品分类</p>
+            <ul class="category-roots" th:unless="${#lists.isEmpty(home.categories())}">
+                <li th:each="group : ${home.categories()}" th:attr="data-category-id=${group.id()}">
+                    <a class="category-root" th:href="@{/category(categoryId=${group.id()})}"
+                       th:text="${group.name()}">一级分类</a>
+                    <ul class="category-children" th:unless="${#lists.isEmpty(group.children())}">
+                        <li th:each="child : ${group.children()}">
+                            <a th:href="@{/category(categoryId=${child.id()})}" th:text="${child.name()}">二级分类</a>
+                        </li>
+                    </ul>
+                </li>
+            </ul>
+        </nav>
+
+        <section class="home-section" id="new-arrivals" aria-labelledby="new-arrivals-title">
+            <div class="home-section__head">
+                <h2 id="new-arrivals-title">新品上架</h2>
+                <a th:href="@{/category}">更多新品 <span aria-hidden="true">→</span></a>
+            </div>
+            <p class="empty-state" th:if="${#lists.isEmpty(home.newest())}">暂无上架商品</p>
+            <div class="new-grid" th:unless="${#lists.isEmpty(home.newest())}">
+                <article th:each="card : ${home.newest()}"
+                         th:insert="~{catalog/fragments :: productCard(${card}, false)}"
+                         th:attr="data-product-id=${card.id()}"></article>
+            </div>
+        </section>
+
+        <section class="quality-banner" aria-labelledby="quality-title">
+            <img th:src="@{/images/products/FL-DLH-02/2.jpg}" alt="" />
+            <div class="quality-copy">
+                <h2 id="quality-title">陪它好好生活</h2>
+                <a class="home-primary" th:href="@{/category}">浏览商品 <span aria-hidden="true">→</span></a>
+            </div>
+        </section>
+
+        <section class="home-section" id="featured" aria-labelledby="featured-title">
+            <div class="home-section__head">
+                <h2 id="featured-title">精选推荐</h2>
+                <a th:href="@{/category}">更多精选 <span aria-hidden="true">→</span></a>
+            </div>
+            <p class="empty-state" th:if="${#lists.isEmpty(home.featured())}">暂无上架商品</p>
+            <div class="recommend-grid" th:unless="${#lists.isEmpty(home.featured())}">
+                <article th:each="card : ${home.featured()}"
+                         th:insert="~{catalog/fragments :: productCard(${card}, false)}"
+                         th:attr="data-product-id=${card.id()}"></article>
+            </div>
+        </section>
+    </main>
+    <footer class="home-footer">
+        <a class="brand" th:href="@{/main}"><img th:src="@{/images/logo.png}" alt="" />MyPetStore</a>
+        <span>陪它好好生活</span>
+    </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# Build output and local tooling
+target/
+.local/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+._*
+.work/
+.cache/
+__pycache__/
+*.log
+*.pid
+*.tmp
+*.swp
+.~*
+~$*
+
+# Private environment and database settings
+.env
+.env.*
+!.env.example
+application-local.*
+application-private.*
+mysql-password
+
+# Course attachments already available elsewhere in the workspace
+/思维导图/
+/MyPetstore用户端参考UI/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar

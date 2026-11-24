@@ -1,0 +1,19 @@
+#!/bin/zsh
+set -e
+PETSTORE_PROJECT_DIR="${0:A:h:h}"
+source "$PETSTORE_PROJECT_DIR/scripts/java27-env.sh"
+cd "$PETSTORE_PROJECT_DIR"
+if [[ ! -f target/mypetstore-ssm-0.0.1-SNAPSHOT.jar ]]; then
+  print -u2 -- "Build the application first: ./scripts/mvn27 clean verify"
+  exit 1
+fi
+export PETSTORE_DB_URL="${PETSTORE_DB_URL:-jdbc:mysql://127.0.0.1:3306/MyPetStore}"
+export PETSTORE_DB_USERNAME="${PETSTORE_DB_USERNAME:-root}"
+if [[ -z "${PETSTORE_DB_PASSWORD+x}" ]]; then
+  if [[ ! -r .local/mysql-password ]]; then
+    print -u2 -- "Set PETSTORE_DB_PASSWORD or provide the local password file."
+    exit 1
+  fi
+  export PETSTORE_DB_PASSWORD="$(< .local/mysql-password)"
+fi
+exec "$JAVA_HOME/bin/java" -jar target/mypetstore-ssm-0.0.1-SNAPSHOT.jar --server.address=127.0.0.1 "$@"

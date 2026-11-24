@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title th:text="${detail.product().name() + ' | MyPetStore'}">商品详情 | MyPetStore</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+    <script th:if="${!detail.gallery().isEmpty()}" th:src="@{/js/product-gallery.js}" defer="defer"></script>
+</head>
+<body class="product-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('category', '', null)}"></header>
+    <main class="detail-main" th:with="product=${detail.product()}" th:attr="data-product-id=${product.id()}">
+        <nav class="detail-breadcrumb" aria-label="商品分类路径">
+            <ol>
+                <li><a th:href="@{/main}">首页</a></li>
+                <li><a th:href="@{/category(categoryId=${product.rootId()})}" th:text="${product.rootName()}">一级分类</a></li>
+                <li><a th:href="@{/category(categoryId=${product.childId()})}" th:text="${product.childName()}">二级分类</a></li>
+                <li aria-current="page" th:text="${product.name()}">商品名称</li>
+            </ol>
+        </nav>
+
+        <div class="detail-overview">
+            <section class="detail-gallery" aria-label="商品图片">
+                <div class="detail-image-frame">
+                    <img id="detail-image" th:src="@{${detail.cover().path()}}" th:alt="${detail.cover().alt()}" />
+                </div>
+                <nav class="detail-gallery-nav" aria-label="商品相册" th:if="${!detail.gallery().isEmpty()}">
+                    <a class="detail-cover-link" data-gallery-image="true" aria-current="true"
+                       th:href="@{${detail.cover().path()}}" th:attr="data-alt=${detail.cover().alt()}">查看封面</a>
+                    <ul class="detail-thumbnails">
+                        <li th:each="photo,position : ${detail.gallery()}">
+                            <a class="detail-thumbnail" data-gallery-image="true" th:href="@{${photo.path()}}"
+                               th:attr="data-alt=${photo.alt()},data-image-id=${photo.id()},aria-label=|查看相册第 ${position.count} 张图片|">
+                                <img th:src="@{${photo.path()}}" th:alt="${photo.alt()}" />
+                            </a>
+                        </li>
+                    </ul>
+                </nav>
+            </section>
+
+            <section class="detail-info" aria-labelledby="detail-name">
+                <h1 id="detail-name" th:text="${product.name()}">商品名称</h1>
+                <p class="detail-sku">SKU <span th:text="${product.sku()}">商品编号</span></p>
+                <p class="detail-summary" th:text="${#strings.isEmpty(product.summary()) ? '暂无商品简介。' : product.summary()}">商品简介</p>
+                <div class="detail-price-stock">
+                    <strong class="detail-price"
+                            th:text="${'¥' + #numbers.formatDecimal(product.price(), 1, 'NONE', 2, 'POINT')}">商品价格</strong>
+                    <span class="detail-stock" th:if="${product.stock() > 0}" th:text="|库存 ${product.stock()} 件|">库存</span>
+                    <span class="detail-stock sold-out" th:if="${product.stock() == 0}">售罄</span>
+                </div>
+
+                <div class="detail-quantity">
+                    <label for="quantity">购买数量</label>
+                    <input id="quantity" name="quantity" type="number" inputmode="numeric"
+                           value="1" min="1" max="99" step="1" required="required" />
+                </div>
+                <div class="detail-actions">
+                    <button class="home-primary" type="button" disabled="disabled">加入购物车（尚未开放）</button>
+                    <a th:href="@{/category}">返回商品列表</a>
+                </div>
+            </section>
+        </div>
+
+        <section class="detail-description" aria-labelledby="detail-description-title">
+            <h2 id="detail-description-title">商品详情</h2>
+            <p th:text="${#strings.isEmpty(product.description()) ? '暂无详细介绍。' : product.description()}">详细介绍</p>
+        </section>
+    </main>
+</div>
+</body>
+</html>

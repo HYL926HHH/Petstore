@@ -1,0 +1,6 @@
+#!/bin/zsh
+set -e
+PETSTORE_PROJECT_DIR="${0:A:h:h}"
+source "$PETSTORE_PROJECT_DIR/scripts/java27-env.sh"
+cd "$PETSTORE_PROJECT_DIR"
+exec mvn "$@"

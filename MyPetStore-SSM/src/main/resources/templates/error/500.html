@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>商品加载失败 | MyPetStore</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<main class="catalog-error">
+    <h1>商品加载失败</h1>
+    <p>商城暂时无法加载商品，请稍后再试。</p>
+    <a class="home-primary" th:href="@{/main}">重试商城首页</a>
+    <a th:href="@{/category}">返回商品列表</a>
+</main>
+</body>
+</html>

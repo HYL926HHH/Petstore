@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 商品列表</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body class="catalog-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('category', ${results.query().keyword()}, ${results.query()})}"></header>
+    <main class="category-main" th:with="query=${results.query()}">
+        <div class="category-intro">
+            <h1>商品列表</h1>
+            <a th:href="@{/main}">返回首页</a>
+        </div>
+        <div class="category-layout">
+            <nav class="category-sidebar" aria-label="商品分类">
+                <h2>商品分类</h2>
+                <a th:href="@{${allCategories}}"
+                   th:attr="aria-current=${results.root() == null ? 'page' : null}">全部商品</a>
+                <a th:each="link : ${categoryLinks}" th:href="@{${link.url()}}"
+                   th:attr="aria-current=${link.active() ? 'page' : null}"
+                   th:text="${link.name()}">分类名称</a>
+            </nav>
+            <section class="category-results" aria-labelledby="category-title">
+                <div class="category-toolbar">
+                    <h2 id="category-title" th:text="${results.title()}">全部商品</h2>
+                    <p class="category-keyword" th:if="${!query.keyword().isEmpty()}">
+                        搜索商品名称：<strong th:text="${query.keyword()}">关键词</strong>
+                    </p>
+                    <p class="category-count"
+                       th:attr="data-total=${results.total()},data-page=${query.page()},data-page-size=${query.pageSize()}">
+                        <span th:if="${!results.cards().isEmpty()}"
+                              th:text="|显示 ${results.firstRecord()}–${results.lastRecord()}，|">显示条目</span>
+                        <span th:text="|共 ${results.total()} 件|">共 0 件</span>
+                    </p>
+                    <form class="category-filters" th:action="@{/category}" method="get">
+                        <input type="hidden" name="categoryId" th:if="${results.filterCategoryId() != null}"
+                               th:value="${results.filterCategoryId()}" />
+                        <input type="hidden" name="keyword" th:if="${!query.keyword().isEmpty()}"
+                               th:value="${query.keyword()}" />
+                        <input type="hidden" name="pageSize" th:value="${query.pageSize()}" />
+                        <fieldset class="product-type-options">
+                            <legend>商品类型</legend>
+                            <label><input type="radio" name="productType" value="ALL"
+                                          th:checked="${query.productType().name() == 'ALL'}" />全部</label>
+                            <label><input type="radio" name="productType" value="PETS"
+                                          th:checked="${query.productType().name() == 'PETS'}" />宠物</label>
+                            <label><input type="radio" name="productType" value="SUPPLIES"
+                                          th:checked="${query.productType().name() == 'SUPPLIES'}" />用品</label>
+                        </fieldset>
+                        <label class="category-sort">
+                            <span>排序</span>
+                            <select name="sort" th:with="sort=${query.sort().name()}">
+                                <option value="DEFAULT" th:selected="${sort == 'DEFAULT'}">默认排序</option>
+                                <option value="PRICE_ASC" th:selected="${sort == 'PRICE_ASC'}">价格从低到高</option>
+                                <option value="PRICE_DESC" th:selected="${sort == 'PRICE_DESC'}">价格从高到低</option>
+                                <option value="NEWEST" th:selected="${sort == 'NEWEST'}">新品优先</option>
+                            </select>
+                        </label>
+                        <button class="home-primary" type="submit">查询</button>
+                    </form>
+                </div>
+
+                <div class="category-empty" th:if="${results.cards().isEmpty()}">
+                    <p class="empty-state" th:if="${results.beyondLastPage()}">该页超出结果范围。</p>
+                    <p class="empty-state" th:unless="${results.beyondLastPage()}">没有匹配的商品。</p>
+                    <a th:if="${validPage != null}" th:href="@{${validPage}}">返回有效页</a>
+                    <a th:href="@{/category}">清空筛选</a>
+                </div>
+
+                <div class="category-grid" th:unless="${results.cards().isEmpty()}">
+                    <article th:each="card : ${results.cards()}" th:attr="data-product-id=${card.id()}"
+                             th:insert="~{catalog/fragments :: productCard(${card}, true)}"></article>
+                </div>
+
+                <nav class="category-pagination" th:unless="${results.cards().isEmpty()}" aria-label="商品分页">
+                    <a th:if="${previousPage != null}" th:href="@{${previousPage}}" rel="prev">上一页</a>
+                    <span aria-current="page" th:text="|第 ${query.page()} / ${results.pageCount()} 页|">第 1 页</span>
+                    <a th:if="${nextPage != null}" th:href="@{${nextPage}}" rel="next">下一页</a>
+                </nav>
+            </section>
+        </div>
+    </main>
+</div>
+</body>
+</html>
