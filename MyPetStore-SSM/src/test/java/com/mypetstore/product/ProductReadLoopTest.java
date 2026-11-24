@@ -10,6 +10,10 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.mypetstore.auth.StoreUserAuthMapper;
+import com.mypetstore.auth.UserAuthSecurityConfig;
+import com.mypetstore.auth.UserAuthService;
+
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
@@ -19,7 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Real Controller, Service, Spring injection and Thymeleaf; only the DB boundary is replaced.
 @WebMvcTest(ProductController.class)
-@Import(ProductService.class)
+@Import({ProductService.class, UserAuthSecurityConfig.class, UserAuthService.class})
+@MockitoBean(types = StoreUserAuthMapper.class)
 class ProductReadLoopTest {
 
     @Autowired

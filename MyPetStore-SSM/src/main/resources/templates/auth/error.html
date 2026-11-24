@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title th:text="${title + ' | MyPetStore'}">请求失败 | MyPetStore</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<main class="catalog-error">
+    <h1 th:text="${title}">请求失败</h1>
+    <p th:text="${message}">请稍后再试。</p>
+    <a class="home-primary" th:href="@{/login}">返回登录</a>
+    <a th:href="@{/main}">先逛逛</a>
+</main>
+</body>
+</html>

@@ -13,6 +13,10 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.mypetstore.auth.StoreUserAuthMapper;
+import com.mypetstore.auth.UserAuthSecurityConfig;
+import com.mypetstore.auth.UserAuthService;
+
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.verify;
@@ -25,7 +29,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.xpath;
 
 @WebMvcTest(ProductDetailController.class)
-@Import({CatalogService.class, CatalogImageResolver.class})
+@Import({CatalogService.class, CatalogImageResolver.class, UserAuthSecurityConfig.class, UserAuthService.class})
+@MockitoBean(types = StoreUserAuthMapper.class)
 class ProductDetailMvcTest {
     @Autowired
     private MockMvc mvc;

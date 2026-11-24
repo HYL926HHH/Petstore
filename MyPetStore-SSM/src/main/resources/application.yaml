@@ -19,3 +19,7 @@ server:
     session:
       cookie:
         name: PETSTORE_USER_SESSION
+
+logging:
+  level:
+    com.mypetstore.auth.StoreUserAuthMapper: "OFF"
