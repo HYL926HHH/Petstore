@@ -18,6 +18,7 @@ import org.springframework.security.web.authentication.AuthenticationSuccessHand
 
 import com.mypetstore.catalog.CategoryQuery.ProductType;
 import com.mypetstore.catalog.CategoryQuery.Sort;
+import com.mypetstore.web.TextInput;
 
 final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
     private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
@@ -130,13 +131,18 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
             return switch (parameter.getKey()) {
                 case "categoryId" -> validId(value);
                 case "productType" -> validEnum(ProductType.class, value);
-                case "keyword" -> value.strip().codePointCount(0, value.strip().length()) <= 120;
+                case "keyword" -> keywordFits(value);
                 case "sort" -> validEnum(Sort.class, value);
                 case "page" -> inRange(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
                 case "pageSize" -> inRange(value, 1, 50);
                 default -> false;
             };
         });
+    }
+
+    private static boolean keywordFits(String value) {
+        String keyword = TextInput.stripWhitespace(value);
+        return keyword.codePointCount(0, keyword.length()) <= 120;
     }
 
     private static boolean validId(String value) {

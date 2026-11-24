@@ -12,13 +12,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.mypetstore.catalog.CategoryQuery.ProductType;
 import com.mypetstore.catalog.CategoryQuery.Sort;
+import com.mypetstore.web.TextInput;
 
 import static com.mypetstore.catalog.CatalogRequestException.Reason.INVALID_PARAMETER;
 
 @Controller
 public class CategoryController {
     private static final Pattern INTEGER = Pattern.compile("[+-]?[0-9]+");
-    private static final Pattern EDGE_SPACE = Pattern.compile("^\\s+|\\s+$", Pattern.UNICODE_CHARACTER_CLASS);
 
     private final CatalogService catalog;
 
@@ -90,7 +90,7 @@ public class CategoryController {
     }
 
     private static String keyword(String value) {
-        String cleaned = value == null ? "" : EDGE_SPACE.matcher(value).replaceAll("");
+        String cleaned = TextInput.stripWhitespace(value);
         if (cleaned.codePointCount(0, cleaned.length()) > 120) {
             throw invalid("搜索关键词（keyword）最多120个字符。");
         }

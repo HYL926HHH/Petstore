@@ -11,6 +11,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import com.mypetstore.web.TextInput;
+
 final class CustomerAuthenticationProvider implements AuthenticationProvider {
     static final int USERNAME_LIMIT = 50;
     static final String BAD_CREDENTIALS = "账号或密码错误，或账号不可用";
@@ -51,7 +53,7 @@ final class CustomerAuthenticationProvider implements AuthenticationProvider {
     }
 
     static String normalizeUsername(String username) {
-        return username == null ? "" : username.strip();
+        return TextInput.stripWhitespace(username);
     }
 
     static int usernameLength(String username) {

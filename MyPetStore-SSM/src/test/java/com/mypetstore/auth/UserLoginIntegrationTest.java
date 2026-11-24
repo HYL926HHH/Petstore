@@ -106,7 +106,7 @@ class UserLoginIntegrationTest {
                             request.setRequestedSessionIdValid(true);
                             return request;
                         })
-                        .param("username", " \tfixture\u3000 ").param("password", password)
+                        .param("username", " \t\u00A0fixture\u202F\u3000 ").param("password", password)
                         .param("user_id", "2").param("role", "ADMIN").param("returnTo", "https://example.invalid"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/main"))
@@ -165,7 +165,7 @@ class UserLoginIntegrationTest {
     void checksRequiredAndOverlongFieldsBeforeQuerying() throws Exception {
         Form login = form(null);
         mvc.perform(post("/login").session(login.session()).param("_csrf", login.token())
-                        .param("username", " \u3000 ").param("password", ""))
+                        .param("username", " \u3000\u00A0\u202F ").param("password", ""))
                 .andExpect(status().isBadRequest())
                 .andExpect(unauthenticated())
                 .andExpect(xpath("//*[@id='username-error']").string("请输入用户名。"))
@@ -395,6 +395,16 @@ class UserLoginIntegrationTest {
     @ValueSource(strings = {"/product?id=3", "/category?keyword=%E7%8C%AB%26%2B&sort=NEWEST&page=2"})
     void acceptsOnlyValidatedPublicGetTargets(String target) throws Exception {
         signInTo(target, target);
+    }
+
+    @Test
+    void keepsAValidCategoryReturnWithUnicodeWhitespaceAroundTheKeyword() throws Exception {
+        String prefix = "/category?keyword=%C2%A0";
+        String encodedKeyword = "%E7%8C%AB".repeat(120);
+        String suffix = "%E2%80%AF&sort=NEWEST";
+        String target = prefix + encodedKeyword + suffix;
+        signInTo(target, target);
+        signInTo(prefix + encodedKeyword + "%E7%8C%AB" + suffix, "/main");
     }
 
     @ParameterizedTest
