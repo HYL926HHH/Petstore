@@ -18,9 +18,21 @@ public class UserAuthService {
     public Optional<CustomerIdentity> authenticate(String username, String password) {
         LoginCredentialsRow account = users.selectCredentials(username);
         if (account == null || !passwordEncoder.matches(password, account.passwordHash())
-                || !"CUSTOMER".equals(account.role()) || !"ENABLED".equals(account.status())) {
+                || !isEnabledCustomer(account.role(), account.status())) {
             return Optional.empty();
         }
         return Optional.of(new CustomerIdentity(account.id()));
+    }
+
+    public Optional<String> activeCustomerDisplayName(long userId) {
+        CustomerStateRow account = users.selectCustomerState(userId);
+        if (account == null || !isEnabledCustomer(account.role(), account.status())) {
+            return Optional.empty();
+        }
+        return Optional.of(account.displayName());
+    }
+
+    private static boolean isEnabledCustomer(String role, String status) {
+        return "CUSTOMER".equals(role) && "ENABLED".equals(status);
     }
 }

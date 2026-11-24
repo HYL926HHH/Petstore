@@ -57,6 +57,12 @@ final class LoginResponses implements AuthenticationFailureHandler, AccessDenied
         render(request, response, 403, "auth/error", Map.of("title", "无法处理请求", "message", message));
     }
 
+    void accessUnavailable(HttpServletRequest request, HttpServletResponse response)
+            throws IOException, ServletException {
+        render(request, response, 500, "auth/error", Map.of(
+                "title", "暂时无法访问", "message", "服务暂时不可用，请稍后再试。"));
+    }
+
     private void render(HttpServletRequest request, HttpServletResponse response, int status, String template,
                         Map<String, ?> model) throws IOException, ServletException {
         response.setStatus(status);

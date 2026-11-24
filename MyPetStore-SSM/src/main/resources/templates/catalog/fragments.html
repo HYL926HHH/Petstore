@@ -28,7 +28,14 @@
                    th:value="${keyword}" />
             <button type="submit">搜索</button>
         </form>
-        <span class="pending">会员登录<small>尚未开放</small></span>
+        <a th:if="${customerDisplayName == null}"
+           th:href="${loginReturnTo == null} ? @{/login} : @{/login(returnTo=${loginReturnTo})}">会员登录</a>
+        <div class="account-controls" th:unless="${customerDisplayName == null}">
+            <span th:text="${customerDisplayName}">会员</span>
+            <form th:action="@{/logout}" method="post">
+                <button type="submit">退出登录</button>
+            </form>
+        </div>
     </div>
 </header>
 

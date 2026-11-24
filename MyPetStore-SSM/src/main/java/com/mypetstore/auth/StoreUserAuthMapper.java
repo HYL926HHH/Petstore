@@ -14,4 +14,12 @@ public interface StoreUserAuthMapper {
             """)
     @Options(useCache = false)
     LoginCredentialsRow selectCredentials(@Param("username") String username);
+
+    @Select("""
+            SELECT id, display_name AS displayName, role, status
+            FROM store_user
+            WHERE id = #{id}
+            """)
+    @Options(useCache = false)
+    CustomerStateRow selectCustomerState(@Param("id") long id);
 }
