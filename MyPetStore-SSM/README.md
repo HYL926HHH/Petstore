@@ -4,7 +4,7 @@
 - `GET /demo/product` 保留为一条上架商品的最小读取闭环。下文记录该示例的分层和验证方式。
 - `GET /category` 是阶段2的商品列表。支持两级分类范围、类型筛选、商品名称搜索、四种排序和后端分页。
 - `GET /product?id=…` 是阶段3的单 SKU 详情，从首页或列表的商品卡片进入。展示上架商品、分类路径、封面相册、价格、库存和文本详情。
-- 验收记录见 [Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md)。
+- 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
 
@@ -58,6 +58,13 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 ## 商品详情参数
 
 `id` 为必填的商品 ID，对应 `product.id`。课程演示数据中 [商品 3](http://localhost:8080/product?id=3) 有可切换的相册。ID 缺失、格式错误或超出 BIGINT 范围返回400。不存在或下架返回404。数量框默认1，可选择1—99的整数，加购按钮当前禁用。
+
+## 商品浏览验收步骤
+
+1. 用已配置的 JDK 27 在客户端目录运行 `./scripts/mvn27 clean verify`。用现有课程库环境运行 `./scripts/run-local` 后打开 `/main`。
+2. 在首页搜索“猫”，进入列表后翻页。关键词、类型、排序和每页数量应保留。改变排序并点击“查询”后回到第1页。
+3. 从首页点「犬类 → 宠物」，再选择「用品」与「价格从高到低」并提交。打开任意商品，核对卡片和详情的商品 ID、名称和价格。通过详情分类路径返回列表。
+4. 使用课程演示数据访问 `/product?id=3`，切换相册并返回封面。访问 `/demo/product` 核对原一条商品演示，数据库取数与边界验证方法见[联合验收](docs/verification/2026-11-24-catalog-integration.md)。
 
 ## 最小查询示例的调用和职责
 
