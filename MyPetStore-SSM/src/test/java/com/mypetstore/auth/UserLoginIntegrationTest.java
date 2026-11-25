@@ -179,6 +179,24 @@ class UserLoginIntegrationTest {
         verifyNoInteractions(accounts);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {200, 400})
+    void failedLoginRendersAFormThatCanBeSubmittedAgain(int failureStatus) throws Exception {
+        String password = randomPassword();
+        account("fixture", password, "CUSTOMER", "ENABLED");
+        Form initial = form(null);
+        String submitted = failureStatus == 400 ? "" : randomPassword();
+        MvcResult failure = mvc.perform(post("/login").session(initial.session()).param("_csrf", initial.token())
+                        .param("username", "fixture").param("password", submitted))
+                .andExpect(status().is(failureStatus))
+                .andExpect(unauthenticated())
+                .andExpect(xpath("//form[@action='/login' and @method='post']//input[@name='_csrf']").nodeCount(1))
+                .andExpect(xpath("//input[@type='password']/@value").doesNotExist())
+                .andReturn();
+
+        submit(readForm(failure), password, "/main");
+    }
+
     @Test
     void acceptsFiftyCharactersAndUsesPasswordSpacesUnchanged() throws Exception {
         String username = "𠀀".repeat(50);
@@ -329,6 +347,35 @@ class UserLoginIntegrationTest {
                 .andReturn();
         assertFalse(failure.getResponse().getContentAsString().contains(internalMessage));
         assertEquals(0, probe.calls.get());
+    }
+
+    @Test
+    void catalogRemainsPublicWhenTheSignedInAccountIsDisabled() throws Exception {
+        Form signedIn = signIn();
+        when(accounts.selectCustomerState(431L))
+                .thenReturn(new CustomerStateRow(431L, "Fixture", "CUSTOMER", "DISABLED"));
+
+        mvc.perform(get("/main").session(signedIn.session()))
+                .andExpect(status().isOk())
+                .andExpect(unauthenticated())
+                .andExpect(xpath("//a[normalize-space()='会员登录']").exists())
+                .andExpect(xpath("//form[@action='/logout']").doesNotExist());
+        assertTrue(signedIn.session().isInvalid());
+    }
+
+    @Test
+    void catalogReturnsASafeErrorWhenTheNavigationIdentityCannotBeChecked() throws Exception {
+        Form signedIn = signIn();
+        String internalMessage = UUID.randomUUID().toString();
+        when(accounts.selectCustomerState(431L)).thenThrow(new DataAccessResourceFailureException(internalMessage));
+
+        var failure = mvc.perform(get("/main").session(signedIn.session()))
+                .andExpect(status().isInternalServerError())
+                .andExpect(xpath("//main/h1").string("暂时无法访问"))
+                .andExpect(xpath("//form[@action='/logout']").doesNotExist())
+                .andReturn();
+        assertFalse(failure.getResponse().getContentAsString().contains(internalMessage));
+        verifyNoInteractions(categories, products);
     }
 
     @ParameterizedTest
