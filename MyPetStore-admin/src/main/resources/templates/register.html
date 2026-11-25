@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>立即注册</title>
+    <link rel="stylesheet" th:href="@{/css/admin.css}">
+</head>
+<body class="login-page">
+<p class="toast" th:if="${error}" th:text="${error}">请填写管理员账号</p>
+<main class="login-card">
+    <a class="login-back" th:href="@{/login}">返回登录</a>
+    <div class="login-avatar" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="48" height="48">
+            <circle cx="24" cy="18" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M10 40c2.2-7.2 7.6-11 14-11s11.8 3.8 14 11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+    </div>
+    <form method="post" th:action="@{/register}" autocomplete="off">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <label class="login-field">
+            <input name="username" type="text" maxlength="50" autocomplete="off"
+                   placeholder="管理员账号" aria-label="管理员账号" th:value="${username}">
+        </label>
+        <label class="login-field">
+            <input name="displayName" type="text" maxlength="50" autocomplete="off"
+                   placeholder="显示名称" aria-label="显示名称" th:value="${displayName}">
+        </label>
+        <label class="login-field">
+            <input name="password" type="password" autocomplete="off" placeholder="登录密码" aria-label="登录密码">
+        </label>
+        <p class="password-hint">8～12 个字符，需包含大写字母、小写字母和数字</p>
+        <label class="login-field">
+            <input id="confirm" name="confirm" type="password" autocomplete="off" placeholder="确认密码" aria-label="确认密码">
+        </label>
+        <p class="password-hint">8～12 个字符，需包含大写字母、小写字母和数字</p>
+        <button class="login-submit" type="submit">立即注册</button>
+    </form>
+</main>
+<script th:if="${error}">
+    var toast = document.querySelector(".toast");
+    if (toast) {
+        window.setTimeout(function () { toast.remove(); }, 2600);
+    }
+</script>
+<script>
+    var password = document.querySelector('input[name="password"]');
+    var confirmPassword = document.getElementById("confirm");
+    confirmPassword.addEventListener("blur", function () {
+        if (!confirmPassword.value || !password.value || confirmPassword.value === password.value) {
+            return;
+        }
+        var old = document.querySelector(".toast");
+        if (old) {
+            old.remove();
+        }
+        var toast = document.createElement("p");
+        toast.className = "toast";
+        toast.textContent = "两次密码不一致";
+        document.body.appendChild(toast);
+        window.setTimeout(function () {
+            toast.remove();
+        }, 2600);
+    });
+</script>
+</body>
+</html>
