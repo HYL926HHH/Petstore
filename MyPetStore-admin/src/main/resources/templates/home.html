@@ -6,15 +6,158 @@
     <title>MyPetStore 管理端</title>
     <link rel="stylesheet" th:href="@{/css/admin.css}">
 </head>
-<body>
-<main class="panel">
-    <h1>MyPetStore 商城后台</h1>
-    <p class="lead">当前管理员：<strong th:text="${adminName}">商城管理员</strong></p>
-    <form class="actions" method="post" th:action="@{/logout}">
+<body class="console">
+<aside class="side">
+    <p class="brand">MyPetStore</p>
+    <p class="brand-sub">宠物商城经营</p>
+    <nav class="side-nav">
+        <a th:href="@{/}" th:classappend="${active == 'home'} ? 'active'">经营概览</a>
+        <a th:href="@{/manage/revenue}" th:classappend="${active == 'revenue'} ? 'active'">营收统计</a>
+        <a th:href="@{/manage/category}" th:classappend="${active == 'category'} ? 'active'">分类管理</a>
+        <a th:href="@{/manage/product}" th:classappend="${active == 'product'} ? 'active'">商品管理</a>
+        <a th:href="@{/manage/order}" th:classappend="${active == 'order'} ? 'active'">订单发货</a>
+        <a th:href="@{/manage/stock}" th:classappend="${active == 'stock'} ? 'active'">库存补货</a>
+        <a th:href="@{/manage/user}" th:classappend="${active == 'user'} ? 'active'">用户账号</a>
+    </nav>
+    <form method="post" th:action="@{/logout}">
         <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <button type="submit">退出</button>
+        <button class="side-logout" type="submit">退出登录</button>
     </form>
-    <p class="note">分类、商品和订单在后面的部分再加。</p>
-</main>
+</aside>
+<div class="workspace">
+    <header class="topbar">
+        <h1 th:text="${sectionTitle != null ? sectionTitle : '经营概览'}">经营概览</h1>
+        <p class="who" th:text="${adminName}">商城管理员</p>
+    </header>
+
+    <section class="panel-block" th:if="${active == 'revenue'}">
+        <p class="note" th:if="${revenue == null or !revenue.available}">暂时读不到营收数据。</p>
+        <div th:if="${revenue != null and revenue.available}">
+            <section class="stat-row">
+                <article class="stat-card">
+                    <p>已入账</p>
+                    <strong th:text="${revenue.received}">0.00</strong>
+                    <span th:text="${revenue.receivedCount} + ' 笔已支付订单'">0 笔已支付订单</span>
+                </article>
+                <article class="stat-card">
+                    <p>待支付</p>
+                    <strong th:text="${revenue.pendingAmount}">0.00</strong>
+                    <span th:text="${revenue.pendingCount} + ' 笔，尚未计入营收'">0 笔，尚未计入营收</span>
+                </article>
+                <article class="stat-card">
+                    <p>已完成</p>
+                    <strong th:text="${revenue.completedAmount}">0.00</strong>
+                    <span>买家确认收货后的金额</span>
+                </article>
+            </section>
+            <section class="work-grid">
+                <article class="panel-block">
+                    <h2>已入账构成</h2>
+                    <ul class="plain-list">
+                        <li><span>待发货</span><strong th:text="${revenue.paidAmount}">0.00</strong></li>
+                        <li><span>已发货</span><strong th:text="${revenue.shippedAmount}">0.00</strong></li>
+                        <li><span>已完成</span><strong th:text="${revenue.completedAmount}">0.00</strong></li>
+                    </ul>
+                    <p class="note">已取消和待支付不计入已入账。金额来自订单快照。</p>
+                </article>
+                <article class="panel-block">
+                    <h2>最近入账订单</h2>
+                    <p class="empty" th:if="${revenue.recentPaid.isEmpty()}">当前没有已支付订单。</p>
+                    <ul class="plain-list">
+                        <li th:each="order : ${revenue.recentPaid}">
+                            <div>
+                                <strong th:text="${order.orderNo}">订单号</strong>
+                                <small th:text="${order.createdAt}">时间</small>
+                            </div>
+                            <span th:text="${order.statusLabel} + ' · ' + ${order.amount}">状态 · 金额</span>
+                        </li>
+                    </ul>
+                </article>
+            </section>
+        </div>
+    </section>
+
+    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue'}">
+        <p class="note" th:text="${sectionTitle} + ' 还没开始做。现有商品、分类和订单先在经营概览里查看。'">还没开始做。</p>
+    </section>
+
+    <div th:if="${sectionTitle == null}">
+        <p class="note" th:if="${dashboard != null and !dashboard.available}">暂时读不到经营数据。</p>
+        <section class="stat-row" th:if="${dashboard != null and dashboard.available}">
+            <article class="stat-card">
+                <p>在售商品</p>
+                <strong th:text="${dashboard.onSale}">0</strong>
+                <span th:text="'商品共 ' + ${dashboard.products} + ' 件'">商品共 0 件</span>
+            </article>
+            <article class="stat-card">
+                <p>待发货</p>
+                <strong th:text="${dashboard.paid}">0</strong>
+                <span th:text="'订单共 ' + ${dashboard.orders} + ' 笔'">订单共 0 笔</span>
+            </article>
+            <article class="stat-card">
+                <p>商品分类</p>
+                <strong th:text="${dashboard.categories}">0</strong>
+                <span>两级分类</span>
+            </article>
+        </section>
+
+        <section class="work-grid" th:if="${dashboard != null and dashboard.available}">
+            <article class="panel-block">
+                <h2>库存较少的商品</h2>
+                <p class="empty" th:if="${dashboard.lowStock.isEmpty()}">当前没有商品。</p>
+                <ul class="plain-list">
+                    <li th:each="item : ${dashboard.lowStock}">
+                        <div>
+                            <strong th:text="${item.name}">商品</strong>
+                            <small th:text="${item.sku}">SKU</small>
+                        </div>
+                        <span th:text="${item.stock} + ' · ' + ${item.statusLabel}">0 · 在售</span>
+                    </li>
+                </ul>
+            </article>
+            <article class="panel-block">
+                <h2>订单状态</h2>
+                <ul class="plain-list">
+                    <li><span>待支付</span><strong th:text="${dashboard.pending}">0</strong></li>
+                    <li><span>待发货</span><strong th:text="${dashboard.paid}">0</strong></li>
+                    <li><span>已发货</span><strong th:text="${dashboard.shipped}">0</strong></li>
+                    <li><span>已完成</span><strong th:text="${dashboard.completed}">0</strong></li>
+                    <li><span>已取消</span><strong th:text="${dashboard.cancelled}">0</strong></li>
+                </ul>
+                <h2 class="next-title">经营约定</h2>
+                <ul class="tips">
+                    <li>待支付订单不能发货。</li>
+                    <li>库存为 0 的在售商品可以展示，但不能卖出。</li>
+                    <li>商品用下架停止销售，不从库里删除。</li>
+                </ul>
+            </article>
+        </section>
+
+        <section class="panel-block" th:if="${dashboard != null and dashboard.available}">
+            <h2>最近订单</h2>
+            <p class="empty" th:if="${dashboard.recentOrders.isEmpty()}">当前没有订单。</p>
+            <table class="orders" th:if="${!dashboard.recentOrders.isEmpty()}">
+                <thead>
+                <tr>
+                    <th>订单号</th>
+                    <th>状态</th>
+                    <th>收货人</th>
+                    <th>金额</th>
+                    <th>下单时间</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="order : ${dashboard.recentOrders}">
+                    <td th:text="${order.orderNo}">NO</td>
+                    <td th:text="${order.statusLabel}">待发货</td>
+                    <td th:text="${order.receiver}">收货人</td>
+                    <td th:text="${order.amount}">0.00</td>
+                    <td th:text="${order.createdAt}">时间</td>
+                </tr>
+                </tbody>
+            </table>
+        </section>
+    </div>
+</div>
 </body>
 </html>
