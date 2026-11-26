@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.mypetstore.auth.StoreUserAuthMapper;
 import com.mypetstore.auth.UserAuthSecurityConfig;
 import com.mypetstore.auth.UserAuthService;
+import com.mypetstore.cart.CartMapper;
+import com.mypetstore.cart.CartService;
 
 import static com.mypetstore.catalog.CategoryQuery.Sort.DEFAULT;
 import static com.mypetstore.catalog.CategoryQuery.Sort.PRICE_ASC;
@@ -32,8 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.xpath;
 
 @WebMvcTest(CategoryController.class)
-@Import({CatalogService.class, CatalogImageResolver.class, UserAuthSecurityConfig.class, UserAuthService.class})
-@MockitoBean(types = StoreUserAuthMapper.class)
+@Import({CatalogService.class, CatalogImageResolver.class, UserAuthSecurityConfig.class,
+        UserAuthService.class, CartService.class})
+@MockitoBean(types = {StoreUserAuthMapper.class, CartMapper.class})
 class CategoryPageMvcTest {
     @Autowired
     private MockMvc mvc;

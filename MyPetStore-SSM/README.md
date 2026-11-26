@@ -5,6 +5,7 @@
 - `GET /category` 是阶段2的商品列表。支持两级分类范围、类型筛选、商品名称搜索、四种排序和后端分页。
 - `GET /product?id=…` 是阶段3的单 SKU 详情，从首页或列表的商品卡片进入。展示上架商品、分类路径、封面相册、价格、库存和文本详情。
 - `GET /login` 是用户端登录页。商品页导航显示当前账号的显示名，并提供退出入口。客户端认证联合验收见[验收记录](docs/verification/2026-11-24-user-auth-integration.md)。
+- `GET /cart` 显示本人数据库购物车。车页保留下架、售罄和库存不足条目，金额按商品当前价计算，导航徽标统计本人全部件数。阶段 1 的实库验证见[购物车读取验收](docs/verification/2026-11-26-cart-read.md)。
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
@@ -54,12 +55,13 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | --- | --- |
 | `GET /main`、`/category`、`/product`、`/demo/product` 及页面静态资源 | 游客可以访问。 |
 | `GET /login`、`POST /login` | GET 展示表单。POST 先检查当前 Session 的 CSRF token，只允许启用的 CUSTOMER 登录。 |
-| `POST /logout` | 生产环境当前登记的受保护请求。要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
+| `GET /cart` | 只读本人购物车。需要数据库中仍启用的 CUSTOMER。游客先登录，认证后返回 `/cart`。 |
+| `POST /logout` | 要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
 | 其他未登记请求 | 由安全配置默认拒绝。 |
 
 浏览器提交登录表单时，`CustomerAuthenticationProvider` 经 `UserAuthService` 和 `StoreUserAuthMapper` 验密。认证成功后由框架更新 Session ID，已认证主体只携带 `CustomerIdentity.userId()`。受保护写请求先校验 CSRF。受保护请求进入业务处理前，`CustomerAccessFilter` 按此 ID 复查数据库中的角色和状态。浏览页导航也以复查结果显示用户身份。
 
-购物车、订单等后续模块可注册 `ProtectedCustomerRoute`，控制器用 `@AuthenticationPrincipal CustomerIdentity` 读取已验证的 ID，业务入口据此另行校验记录归属。新增带参数的登录返回目标时，在 `LoginReturnTargets` 中明确允许的地址和参数。写入表单沿用 Thymeleaf 和 Spring Security 的 CSRF 机制。
+购物车通过 `ProtectedCustomerRoute` 接入，控制器用 `@AuthenticationPrincipal CustomerIdentity` 读取已验证的 ID，查询按此限定归属。后续受保护入口沿用同一机制。新增带参数的登录返回目标时，在 `LoginReturnTargets` 中明确允许的地址和参数。写入表单沿用 Thymeleaf 和 Spring Security 的 CSRF 机制。
 
 认证回归可在客户端运行 `./scripts/mvn27 clean verify`。隔离 MySQL 的状态变化和故障用例、真实 HTTP、Chrome 与空闲超时的验证步骤及结果见[客户端认证联合验收](docs/verification/2026-11-24-user-auth-integration.md)。管理端联动验收 AC-06 待管理端可用。
 

@@ -27,7 +27,7 @@ import static org.springframework.http.HttpMethod.GET;
 final class CustomerAccessFilter extends OncePerRequestFilter {
     static final String DISPLAY_NAME = CustomerAccessFilter.class.getName() + ".displayName";
     private final List<Rule> protectedRules;
-    private final List<RequestMatcher> navigationPages = List.of("main", "category", "product").stream()
+    private final List<RequestMatcher> navigationPages = List.of("main", "category", "product", "cart").stream()
             .<RequestMatcher>map(page -> PathPatternRequestMatcher.withDefaults().matcher(GET, "/" + page)).toList();
     private final UserAuthService accounts;
     private final LoginResponses responses;

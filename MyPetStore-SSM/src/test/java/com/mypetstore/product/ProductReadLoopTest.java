@@ -13,6 +13,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.mypetstore.auth.StoreUserAuthMapper;
 import com.mypetstore.auth.UserAuthSecurityConfig;
 import com.mypetstore.auth.UserAuthService;
+import com.mypetstore.cart.CartMapper;
+import com.mypetstore.cart.CartService;
+import com.mypetstore.catalog.CatalogImageResolver;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -23,8 +26,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // Real Controller, Service, Spring injection and Thymeleaf; only the DB boundary is replaced.
 @WebMvcTest(ProductController.class)
-@Import({ProductService.class, UserAuthSecurityConfig.class, UserAuthService.class})
-@MockitoBean(types = StoreUserAuthMapper.class)
+@Import({ProductService.class, UserAuthSecurityConfig.class, UserAuthService.class,
+        CartService.class, CatalogImageResolver.class})
+@MockitoBean(types = {StoreUserAuthMapper.class, CartMapper.class})
 class ProductReadLoopTest {
 
     @Autowired
