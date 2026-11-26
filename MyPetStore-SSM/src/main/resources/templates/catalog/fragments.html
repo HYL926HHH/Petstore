@@ -12,7 +12,9 @@
             <a th:href="@{/category}" th:attr="aria-current=${active == 'category' ? 'page' : null}">选购</a>
             <span class="pending">订单<small>尚未开放</small></span>
             <span class="pending">我的<small>尚未开放</small></span>
-            <span class="cart-link pending">购物车 <b data-cart-count="true">0</b><small>尚未开放</small></span>
+            <a class="cart-link" th:href="@{/cart}" th:attr="aria-current=${active == 'cart' ? 'page' : null}">
+                购物车 <b data-cart-count="true" th:text="${cartQuantity}">0</b>
+            </a>
         </nav>
     </div>
     <div class="home-search">

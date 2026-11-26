@@ -22,4 +22,13 @@ public interface StoreUserAuthMapper {
             """)
     @Options(useCache = false)
     CustomerStateRow selectCustomerState(@Param("id") long id);
+
+    @Select("""
+            SELECT id, display_name AS displayName, role, status
+            FROM store_user
+            WHERE id = #{id}
+            FOR UPDATE
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    CustomerStateRow selectCustomerStateForUpdate(@Param("id") long id);
 }

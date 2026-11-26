@@ -24,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import com.mypetstore.cart.CartMapper;
 import com.mypetstore.catalog.CatalogProductMapper;
 import com.mypetstore.catalog.CategoryMapper;
 
@@ -56,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Import(CustomerAccessProbes.class)
+@MockitoBean(types = CartMapper.class)
 class UserLoginIntegrationTest {
     private static final Pattern TOKEN_INPUT = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
 

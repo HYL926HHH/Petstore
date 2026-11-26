@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 购物车</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body class="cart-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('cart', '', null)}"></header>
+    <main class="cart-main">
+        <h1>购物车</h1>
+        <div class="cart-layout">
+            <section class="cart-items" aria-label="购物车商品">
+                <div class="cart-empty" th:if="${cart.lines().isEmpty()}">
+                    <p>购物车还是空的</p>
+                    <a class="home-primary" th:href="@{/category}">去选购</a>
+                </div>
+                <div th:unless="${cart.lines().isEmpty()}">
+                    <div class="cart-table-wrap" role="region" aria-label="购物车商品列表" tabindex="0">
+                        <table class="cart-table">
+                            <thead>
+                            <tr>
+                                <th scope="col">商品</th><th scope="col">单价</th><th scope="col">数量</th>
+                                <th scope="col">小计</th><th scope="col">操作</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="line : ${cart.lines()}" th:id="|cart-product-${line.productId()}|"
+                                th:attr="data-cart-item-id=${line.itemId()}">
+                                <td>
+                                    <div class="cart-product">
+                                        <img th:src="@{${line.imagePath()}}" alt=""
+                                             th:classappend="${line.imagePath() == '/images/logo.png'} ? 'is-placeholder'" />
+                                        <div>
+                                            <a th:if="${line.hasProductPage()}" th:href="@{/product(id=${line.productId()})}"
+                                               th:text="${line.name()}">商品名称</a>
+                                            <strong th:unless="${line.hasProductPage()}" th:text="${line.name()}">商品名称</strong>
+                                            <p class="cart-stock" th:text="|库存 ${line.stock()} 件|">库存</p>
+                                            <p class="cart-unavailable" th:unless="${line.available()}"
+                                               th:text="${line.availability().label()}">不可结算</p>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td th:text="${'¥' + #numbers.formatDecimal(line.price(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                                <td data-cart-quantity="true">
+                                    <form class="cart-quantity-form" th:if="${line.canChangeQuantity()}"
+                                          th:action="@{/cart/items/update}" method="post">
+                                        <input type="hidden" name="itemId" th:value="${line.itemId()}" />
+                                        <input type="hidden" name="version" th:value="${line.version()}" />
+                                        <input type="number" name="quantity" th:value="${line.quantity()}"
+                                               min="1" max="99" step="1" required="required"
+                                               th:attr="aria-label=|${line.name()}的数量|" />
+                                        <button type="submit" th:attr="aria-label=|保存数量 ${line.name()}|">保存数量</button>
+                                    </form>
+                                    <span th:unless="${line.canChangeQuantity()}" th:text="${line.quantity()}">0</span>
+                                </td>
+                                <td>
+                                    <strong data-cart-subtotal="true"
+                                            th:text="${'¥' + #numbers.formatDecimal(line.subtotal(), 1, 'NONE', 2, 'POINT')}">¥0.00</strong>
+                                    <small th:unless="${line.available()}">未计入合计</small>
+                                </td>
+                                <td>
+                                    <form class="cart-remove-form" th:action="@{/cart/items/remove}" method="post">
+                                        <input type="hidden" name="itemId" th:value="${line.itemId()}" />
+                                        <input type="hidden" name="version" th:value="${line.version()}" />
+                                        <button type="submit" th:attr="aria-label=|移除 ${line.name()}|">移除</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <a class="cart-continue" th:href="@{/category}">继续选购</a>
+                </div>
+            </section>
+            <aside class="cart-summary" aria-labelledby="cart-summary-title">
+                <h2 id="cart-summary-title">金额摘要</h2>
+                <dl>
+                    <div><dt>商品数量</dt><dd th:text="|${cart.totalQuantity()} 件|">0 件</dd></div>
+                    <div><dt>商品合计</dt><dd data-cart-valid-total="true"
+                            th:text="${'¥' + #numbers.formatDecimal(cart.validTotal(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd></div>
+                    <div class="cart-payable"><dt>应付总额</dt><dd data-cart-payable="true"
+                            th:text="${'¥' + #numbers.formatDecimal(cart.validTotal(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd></div>
+                </dl>
+                <p class="cart-unavailable" th:if="${cart.hasUnavailableItems()}">金额仅含有效商品。</p>
+                <p class="cart-eligibility" th:attr="data-cart-eligibility=${cart.checkoutEligibility().name()}"
+                   th:text="${cart.checkoutEligibility().label()}">购物车为空，无法结算</p>
+                <p class="cart-checkout-status">结算尚未开放</p>
+            </aside>
+        </div>
+    </main>
+</div>
+</body>
+</html>

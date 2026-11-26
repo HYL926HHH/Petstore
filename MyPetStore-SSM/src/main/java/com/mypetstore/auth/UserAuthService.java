@@ -4,6 +4,8 @@ import java.util.Optional;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserAuthService {
@@ -30,6 +32,14 @@ public class UserAuthService {
             return Optional.empty();
         }
         return Optional.of(account.displayName());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockActiveCustomer(long userId) {
+        CustomerStateRow account = users.selectCustomerStateForUpdate(userId);
+        if (account == null || !isEnabledCustomer(account.role(), account.status())) {
+            throw new InactiveCustomerException();
+        }
     }
 
     private static boolean isEnabledCustomer(String role, String status) {

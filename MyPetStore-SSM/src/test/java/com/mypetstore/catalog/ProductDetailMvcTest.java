@@ -16,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.mypetstore.auth.StoreUserAuthMapper;
 import com.mypetstore.auth.UserAuthSecurityConfig;
 import com.mypetstore.auth.UserAuthService;
+import com.mypetstore.cart.CartMapper;
+import com.mypetstore.cart.CartService;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -29,8 +31,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.xpath;
 
 @WebMvcTest(ProductDetailController.class)
-@Import({CatalogService.class, CatalogImageResolver.class, UserAuthSecurityConfig.class, UserAuthService.class})
-@MockitoBean(types = StoreUserAuthMapper.class)
+@Import({CatalogService.class, CatalogImageResolver.class, UserAuthSecurityConfig.class,
+        UserAuthService.class, CartService.class})
+@MockitoBean(types = {StoreUserAuthMapper.class, CartMapper.class})
 class ProductDetailMvcTest {
     @Autowired
     private MockMvc mvc;
@@ -85,12 +88,9 @@ class ProductDetailMvcTest {
                 .andExpect(xpath("//*[@data-image-id='51']/img/@alt").string("左侧 & 背部"))
                 .andExpect(xpath("//*[@data-image-id='59']/img/@alt").string("<宠物>相册图片"))
                 .andExpect(xpath("//*[@data-image-id='59']/img/@src").string("/images/logo.png"))
-                .andExpect(xpath("//*[@id='quantity']/@type").string("number"))
-                .andExpect(xpath("//*[@id='quantity']/@value").string("1"))
-                .andExpect(xpath("//*[@id='quantity']/@min").string("1"))
-                .andExpect(xpath("//*[@id='quantity']/@max").string("99"))
-                .andExpect(xpath("//*[@id='quantity']/@step").string("1"))
-                .andExpect(xpath("//*[@class='detail-actions']/button[@disabled]").string("加入购物车（尚未开放）"))
+                .andExpect(xpath("//*[@class='detail-actions']/a[normalize-space()='登录后加入购物车']/@href")
+                        .string("/login?returnTo=/product?id%3D431"))
+                .andExpect(xpath("//form[@action='/cart/items/add']").doesNotExist())
                 .andExpect(xpath("//*[@class='detail-actions']/a[@href='/category']").exists())
                 .andExpect(xpath("//*[@data-cart-count]").string("0"));
         verifyNoInteractions(categories);
@@ -105,6 +105,7 @@ class ProductDetailMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(xpath("//*[@id='detail-name']").string("售罄样品"))
                 .andExpect(xpath("//*[@class='detail-stock sold-out']").string("售罄"))
+                .andExpect(xpath("//a[normalize-space()='登录后加入购物车'] | //form[@action='/cart/items/add']").nodeCount(0))
                 .andExpect(xpath("//*[@id='detail-image']/@src").string("/images/products/FL-DLH-02/1.jpg"))
                 .andExpect(xpath("//*[@data-image-id]").nodeCount(0))
                 .andExpect(xpath("//script").nodeCount(0))
