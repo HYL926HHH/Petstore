@@ -4,6 +4,7 @@
 - `GET /demo/product` 保留为一条上架商品的最小读取闭环。下文记录该示例的分层和验证方式。
 - `GET /category` 是阶段2的商品列表。支持两级分类范围、类型筛选、商品名称搜索、四种排序和后端分页。
 - `GET /product?id=…` 是阶段3的单 SKU 详情，从首页或列表的商品卡片进入。展示上架商品、分类路径、封面相册、价格、库存和文本详情。
+- `GET /login` 是用户端登录页。商品页导航显示当前账号的显示名，并提供退出入口。客户端认证联合验收见[验收记录](docs/verification/2026-11-24-user-auth-integration.md)。
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
@@ -12,6 +13,7 @@
 - 用户确认：`mybatis-plus-spring-boot4-starter:3.5.18`，来自[官方Boot4安装说明](https://baomidou.com/getting-started/install/)。
 - Spring Web使用Boot4的`spring-boot-starter-webmvc`。Thymeleaf、DevTools、Lombok、MySQL JDBC驱动、测试依赖及构建插件的版本由Spring Boot 4.1.2父POM管理，不另行指定版本。
 - MySQL驱动是访问真实MySQL所需的运行时依赖；Web MVC测试starter只用于测试。
+- `spring-boot-starter-security` 提供表单认证、安全过滤链、Session 和 CSRF。Spring Boot 4.1.2 管理 Spring Security 7.1.2，`spring-security-test` 仅用于测试。
 - 老师另行发布的精确版本工程说明和数据库README尚未提供。2026-11-19已补写[课程工程说明（待审核）](/Users/liurenjie/Desktop/软件开发架构平台/课程工程说明.md)和[数据库README（待审核）](/Users/liurenjie/Desktop/软件开发架构平台/数据库README.md)，依据用户确认事项、课程SQL与实际验收记录，不冒充老师原版。运行要求可参考[Spring官方说明](https://docs.spring.io/spring-boot/system-requirements.html)。
 
 ## 构建与启动
@@ -41,6 +43,25 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 启动后访问 [商城首页](http://localhost:8080/main)、[商品列表](http://localhost:8080/category) 或 [最小查询示例](http://localhost:8080/demo/product)。客户端端口为8080，Session Cookie名为`PETSTORE_USER_SESSION`。这些页面都允许游客访问。
 
 `spring.sql.init.mode=never`，正常启动不会初始化、重建或清空数据库。若数据库尚未初始化，应先确认实例、账号与空库状态，再手动选择上级目录的`01-schema.sql`或`02-schema-with-demo.sql`之一执行一次；不得依次执行两份脚本。已经有课程数据时不要重复执行02。
+
+## 用户端登录与退出
+
+1. 启动客户端，打开 [商品详情](http://localhost:8080/product?id=3) 或 [登录页](http://localhost:8080/login)。使用已有课程演示账号时，可用启用的普通账号 `alice`，账号和密码说明见[数据库 README](../数据库README.md)。
+2. 从商品页点击「会员登录」并提交表单。成功后应回到该商品，页头应显示当前账号的显示名。直接打开登录页时，成功后默认进入首页。
+3. 点击页头的「退出登录」，应返回游客首页。直接在地址栏请求 `/logout` 会得到 HTTP 405，正在登录的会话仍有效。账号或密码错误时页面显示统一提示，用户名按字段规则校验，密码框留空。
+
+| 请求 | 访问规则 |
+| --- | --- |
+| `GET /main`、`/category`、`/product`、`/demo/product` 及页面静态资源 | 游客可以访问。 |
+| `GET /login`、`POST /login` | GET 展示表单。POST 先检查当前 Session 的 CSRF token，只允许启用的 CUSTOMER 登录。 |
+| `POST /logout` | 生产环境当前登记的受保护请求。要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
+| 其他未登记请求 | 由安全配置默认拒绝。 |
+
+浏览器提交登录表单时，`CustomerAuthenticationProvider` 经 `UserAuthService` 和 `StoreUserAuthMapper` 验密。认证成功后由框架更新 Session ID，已认证主体只携带 `CustomerIdentity.userId()`。受保护写请求先校验 CSRF。受保护请求进入业务处理前，`CustomerAccessFilter` 按此 ID 复查数据库中的角色和状态。浏览页导航也以复查结果显示用户身份。
+
+购物车、订单等后续模块可注册 `ProtectedCustomerRoute`，控制器用 `@AuthenticationPrincipal CustomerIdentity` 读取已验证的 ID，业务入口据此另行校验记录归属。新增带参数的登录返回目标时，在 `LoginReturnTargets` 中明确允许的地址和参数。写入表单沿用 Thymeleaf 和 Spring Security 的 CSRF 机制。
+
+认证回归可在客户端运行 `./scripts/mvn27 clean verify`。隔离 MySQL 的状态变化和故障用例、真实 HTTP、Chrome 与空闲超时的验证步骤及结果见[客户端认证联合验收](docs/verification/2026-11-24-user-auth-integration.md)。管理端联动验收 AC-06 待管理端可用。
 
 ## 商品列表参数
 

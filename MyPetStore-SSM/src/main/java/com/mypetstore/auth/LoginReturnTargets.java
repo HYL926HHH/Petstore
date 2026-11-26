@@ -1,0 +1,164 @@
+package com.mypetstore.auth;
+
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.http.HttpMethod;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+
+import com.mypetstore.catalog.CategoryQuery.ProductType;
+import com.mypetstore.catalog.CategoryQuery.Sort;
+import com.mypetstore.web.TextInput;
+
+final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
+    private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
+    private final List<ProtectedCustomerRoute> protectedRoutes;
+
+    LoginReturnTargets(List<ProtectedCustomerRoute> protectedRoutes) {
+        this.protectedRoutes = protectedRoutes;
+    }
+
+    void rememberPublicTarget(HttpServletRequest request, String candidate) {
+        if (candidate == null) {
+            return;
+        }
+        String target = publicTarget(candidate);
+        if (target != null) {
+            request.getSession().setAttribute(RETURN_TARGET, target);
+        } else if (request.getSession(false) != null) {
+            request.getSession(false).removeAttribute(RETURN_TARGET);
+        }
+    }
+
+    String currentPublicTarget(HttpServletRequest request) {
+        String target = appPath(request);
+        if (request.getQueryString() != null) {
+            target += "?" + request.getQueryString();
+        }
+        return publicTarget(target);
+    }
+
+    @Override
+    public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException failure) {
+        String path = appPath(request);
+        if (request.getMethod().equals("GET") && protectedGet(path) != null) {
+            request.getSession().setAttribute(RETURN_TARGET, path);
+        }
+        redirect(request, response, "/login");
+    }
+
+    @Override
+    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
+                                        Authentication authentication) {
+        var session = request.getSession(false);
+        String target = session == null ? null : (String) session.getAttribute(RETURN_TARGET);
+        if (session != null) {
+            session.removeAttribute(RETURN_TARGET);
+        }
+        ProtectedCustomerRoute route = protectedGet(target);
+        String destination = route != null && route.permits(authentication) ? target : publicTarget(target);
+        redirect(request, response, destination == null ? "/main" : destination);
+    }
+
+    static void redirect(HttpServletRequest request, HttpServletResponse response, String path) {
+        response.setStatus(HttpServletResponse.SC_FOUND);
+        response.setHeader("Location", request.getContextPath() + path);
+    }
+
+    static String appPath(HttpServletRequest request) {
+        return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    private ProtectedCustomerRoute protectedGet(String path) {
+        return protectedRoutes.stream().filter(route -> route.method().equals(HttpMethod.GET)
+                && route.path().equals(path)).findFirst().orElse(null);
+    }
+
+    private static String publicTarget(String target) {
+        if (target == null || target.length() > 4096 || !target.startsWith("/") || target.startsWith("//")) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(target);
+            if (uri.getRawAuthority() != null || uri.getRawFragment() != null) {
+                return null;
+            }
+            Map<String, String> query = parseQuery(uri.getRawQuery());
+            boolean valid = switch (uri.getRawPath()) {
+                case "/main", "/demo/product" -> query.isEmpty();
+                case "/product" -> query.size() == 1 && query.containsKey("id") && validId(query.get("id"));
+                case "/category" -> categoryQuery(query);
+                default -> false;
+            };
+            return valid ? uri.toASCIIString() : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private static Map<String, String> parseQuery(String query) {
+        Map<String, String> values = new HashMap<>();
+        if (query == null) {
+            return values;
+        }
+        for (String pair : query.split("&", -1)) {
+            int separator = pair.indexOf('=');
+            if (separator < 1) {
+                throw new IllegalArgumentException();
+            }
+            String value = URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8);
+            if (value.codePoints().anyMatch(Character::isISOControl)
+                    || values.putIfAbsent(pair.substring(0, separator), value) != null) {
+                throw new IllegalArgumentException();
+            }
+        }
+        return values;
+    }
+
+    private static boolean categoryQuery(Map<String, String> query) {
+        return query.entrySet().stream().allMatch(parameter -> {
+            String value = parameter.getValue();
+            return switch (parameter.getKey()) {
+                case "categoryId" -> validId(value);
+                case "productType" -> validEnum(ProductType.class, value);
+                case "keyword" -> keywordFits(value);
+                case "sort" -> validEnum(Sort.class, value);
+                case "page" -> inRange(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                case "pageSize" -> inRange(value, 1, 50);
+                default -> false;
+            };
+        });
+    }
+
+    private static boolean keywordFits(String value) {
+        String keyword = TextInput.stripWhitespace(value);
+        return keyword.codePointCount(0, keyword.length()) <= 120;
+    }
+
+    private static boolean validId(String value) {
+        return inRange(value, Long.MIN_VALUE, Long.MAX_VALUE);
+    }
+
+    private static boolean inRange(String value, long min, long max) {
+        if (!value.matches("[+-]?[0-9]+")) {
+            return false;
+        }
+        long number = Long.parseLong(value);
+        return number >= min && number <= max;
+    }
+
+    private static <E extends Enum<E>> boolean validEnum(Class<E> type, String value) {
+        Enum.valueOf(type, value);
+        return true;
+    }
+}

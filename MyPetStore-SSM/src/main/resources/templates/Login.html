@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>账号登录 | MyPetStore</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+    <link rel="stylesheet" th:href="@{/css/login.css}" />
+</head>
+<body class="login-page">
+<main class="login-shell">
+    <div class="login-visual">
+        <img th:src="@{/images/products/K9-BGL-03/1.jpg}" alt="" />
+    </div>
+    <section class="login-panel" aria-labelledby="login-title">
+        <a class="brand" th:href="@{/main}">
+            <img th:src="@{/images/logo.png}" alt="" />
+            <b>MyPetStore</b>
+        </a>
+        <h1 id="login-title">账号登录</h1>
+        <p class="login-error" role="alert" th:if="${loginError != null}" th:text="${loginError}">登录提示</p>
+        <form th:action="@{/login}" method="post">
+            <div class="login-field">
+                <label for="username">用户名</label>
+                <input id="username" name="username" type="text" autocomplete="username"
+                       th:value="${username}" required="required"
+                       th:attr="aria-invalid=${usernameError != null ? 'true' : null},
+                                aria-describedby=${usernameError != null ? 'username-error' : null}" />
+                <p id="username-error" class="login-error" th:if="${usernameError != null}"
+                   th:text="${usernameError}">用户名提示</p>
+            </div>
+            <div class="login-field">
+                <label for="password">密码</label>
+                <input id="password" name="password" type="password" autocomplete="current-password"
+                       required="required" th:attr="aria-invalid=${passwordError != null ? 'true' : null},
+                                                    aria-describedby=${passwordError != null ? 'password-error' : null}" />
+                <p id="password-error" class="login-error" th:if="${passwordError != null}"
+                   th:text="${passwordError}">密码提示</p>
+            </div>
+            <button class="home-primary" type="submit">登录并进入商城</button>
+        </form>
+        <a class="login-guest" th:href="@{/main}">先逛逛</a>
+    </section>
+</main>
+</body>
+</html>
