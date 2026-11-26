@@ -13,6 +13,6 @@ class CartOperationException extends RuntimeException {
     }
 
     enum Reason {
-        INVALID_INPUT, BUSINESS_RULE
+        INVALID_INPUT, BUSINESS_RULE, ITEM_UNAVAILABLE, VERSION_CONFLICT
     }
 }

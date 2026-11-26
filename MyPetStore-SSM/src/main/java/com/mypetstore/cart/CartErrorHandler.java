@@ -31,6 +31,8 @@ public class CartErrorHandler {
         HttpStatus status = switch (failure.reason()) {
             case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
             case BUSINESS_RULE -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case ITEM_UNAVAILABLE -> HttpStatus.FORBIDDEN;
+            case VERSION_CONFLICT -> HttpStatus.CONFLICT;
         };
         return error(status, "购物车操作未完成", failure.getMessage());
     }

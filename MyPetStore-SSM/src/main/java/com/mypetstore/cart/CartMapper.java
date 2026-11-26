@@ -2,6 +2,7 @@ package com.mypetstore.cart;
 
 import java.util.List;
 
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -12,7 +13,7 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface CartMapper {
     @Select("""
-            SELECT c.id AS itemId, c.product_id AS productId, c.quantity,
+            SELECT c.id AS itemId, c.product_id AS productId, c.quantity, c.version,
                    p.name, p.cover_image AS coverImage, p.price, p.stock, p.status
             FROM cart_item c
             JOIN product p ON p.id = c.product_id
@@ -37,12 +38,20 @@ public interface CartMapper {
     CartProductStateRow selectProductForShare(@Param("productId") long productId);
 
     @Select("""
-            SELECT id AS itemId, quantity, version
+            SELECT id AS itemId, product_id AS productId, quantity, version
             FROM cart_item
             WHERE user_id = #{userId} AND product_id = #{productId}
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     CartItemStateRow selectItemForProduct(@Param("userId") long userId, @Param("productId") long productId);
+
+    @Select("""
+            SELECT id AS itemId, product_id AS productId, quantity, version
+            FROM cart_item
+            WHERE id = #{itemId} AND user_id = #{userId}
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    CartItemStateRow selectOwnedItem(@Param("userId") long userId, @Param("itemId") long itemId);
 
     @Select("SELECT COUNT(*) FROM cart_item WHERE user_id = #{userId}")
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
@@ -61,4 +70,11 @@ public interface CartMapper {
             """)
     int updateQuantity(@Param("userId") long userId, @Param("itemId") long itemId,
                        @Param("expectedVersion") long expectedVersion, @Param("quantity") int quantity);
+
+    @Delete("""
+            DELETE FROM cart_item
+            WHERE id = #{itemId} AND user_id = #{userId} AND version = #{expectedVersion}
+            """)
+    int deleteItem(@Param("userId") long userId, @Param("itemId") long itemId,
+                   @Param("expectedVersion") long expectedVersion);
 }

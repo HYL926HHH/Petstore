@@ -9,6 +9,8 @@ import com.mypetstore.auth.ProtectedCustomerRoute;
 @Configuration(proxyBeanMethods = false)
 public class CartRouteConfiguration {
     public static final String ADD_ITEM_PATH = "/cart/items/add";
+    public static final String UPDATE_ITEM_PATH = "/cart/items/update";
+    public static final String REMOVE_ITEM_PATH = "/cart/items/remove";
 
     @Bean
     ProtectedCustomerRoute cartPageRoute() {
@@ -18,5 +20,15 @@ public class CartRouteConfiguration {
     @Bean
     ProtectedCustomerRoute addCartItemRoute() {
         return new ProtectedCustomerRoute(HttpMethod.POST, ADD_ITEM_PATH, "ROLE_CUSTOMER");
+    }
+
+    @Bean
+    ProtectedCustomerRoute updateCartItemRoute() {
+        return new ProtectedCustomerRoute(HttpMethod.POST, UPDATE_ITEM_PATH, "ROLE_CUSTOMER");
+    }
+
+    @Bean
+    ProtectedCustomerRoute removeCartItemRoute() {
+        return new ProtectedCustomerRoute(HttpMethod.POST, REMOVE_ITEM_PATH, "ROLE_CUSTOMER");
     }
 }

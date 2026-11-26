@@ -50,6 +50,9 @@ class CartMySqlTest {
     private JdbcTemplate database;
 
     @Autowired
+    private CartMapper cartMapper;
+
+    @Autowired
     private PasswordEncoder passwords;
 
     @Autowired
@@ -219,6 +222,205 @@ class CartMySqlTest {
     }
 
     @Test
+    void oldFormsCannotOverwriteAChangeOrARecreatedItem() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-edit-" + key, "改量客户");
+        long category = createCategory(key);
+        long product = createProduct(category, "EDIT-" + key, "改量验收用品", "4.10", 8, "ON_SALE");
+        long item = addFixtureItem(customer.id(), product, 2);
+        var productsBefore = productRows(category);
+
+        try (HttpClient first = newClient(); HttpClient second = newClient()) {
+            signInViaCart(first, customer);
+            signInViaCart(second, customer);
+            String firstCsrf = csrfFrom(get(first, "/cart"));
+            String secondCsrf = csrfFrom(get(second, "/cart"));
+
+            assertCartRedirect(postUpdate(first, item, "3", 0, firstCsrf));
+            assertCart(get(first, "/cart"), 3, "12.30");
+            var updated = cartRows(customer);
+            assertEquals(3, updated.getFirst().get("quantity"));
+            assertEquals(1L, updated.getFirst().get("version"));
+            assertStale(postUpdate(second, item, "4", 0, secondCsrf));
+            assertStale(postRemove(second, item, 0, secondCsrf));
+            assertEquals(updated, cartRows(customer));
+
+            assertAdded(postAdd(first, product, "2", firstCsrf), product);
+            var merged = cartRows(customer);
+            assertEquals(5, merged.getFirst().get("quantity"));
+            assertEquals(2L, merged.getFirst().get("version"));
+            assertStale(postUpdate(second, item, "4", 1, secondCsrf));
+            assertStale(postRemove(second, item, 1, secondCsrf));
+            assertEquals(merged, cartRows(customer));
+
+            assertCartRedirect(postRemove(first, item, 2, firstCsrf));
+            assertTrue(cartRows(customer).isEmpty());
+            assertUnavailableItem(postUpdate(second, item, "4", 2, secondCsrf));
+            assertUnavailableItem(postRemove(second, item, 2, secondCsrf));
+            assertAdded(postAdd(first, product, "1", firstCsrf), product);
+            var replacement = cartRows(customer);
+            assertEquals(1, replacement.size());
+            assertFalse(replacement.getFirst().get("id").equals(item));
+            assertEquals(1, replacement.getFirst().get("quantity"));
+            assertEquals(0L, replacement.getFirst().get("version"));
+            assertUnavailableItem(postUpdate(second, item, "4", 0, secondCsrf));
+            assertUnavailableItem(postRemove(second, item, 0, secondCsrf));
+            assertEquals(replacement, cartRows(customer));
+            assertCart(get(second, "/cart"), 1, "4.10");
+        }
+        assertEquals(productsBefore, productRows(category));
+    }
+
+    @Test
+    void editingAnotherCustomersItemAndAnUnknownItemGiveTheSameForbiddenResponse() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account first = createAccount("cart-edit-a-" + key, "改量客户甲");
+        Account second = createAccount("cart-edit-b-" + key, "改量客户乙");
+        long category = createCategory(key);
+        long firstProduct = createProduct(category, "EDIT-A-" + key, "甲的改量用品", "4.10", 8, "ON_SALE");
+        long secondProduct = createProduct(category, "EDIT-B-" + key, "乙的专属用品", "5.20", 8, "ON_SALE");
+        long firstItem = addFixtureItem(first.id(), firstProduct, 2);
+        long secondItem = addFixtureItem(second.id(), secondProduct, 3);
+        var before = snapshot(first, second, category);
+
+        try (HttpClient clientA = newClient(); HttpClient clientB = newClient()) {
+            signInViaCart(clientA, first);
+            signInViaCart(clientB, second);
+            var pageA = get(clientA, "/cart");
+            var pageB = get(clientB, "/cart");
+            assertCart(pageA, 2, "8.20");
+            assertCart(pageB, 3, "15.60");
+            assertFalse(pageA.body().contains("乙的专属用品"));
+            assertFalse(pageB.body().contains("甲的改量用品"));
+            String options = "&userId=" + second.id() + "&role=ADMIN";
+            for (String path : List.of("/cart/items/update", "/cart/items/remove")) {
+                String csrf = csrfFrom(pageA);
+                var forbidden = postForm(clientA, path, itemForm(secondItem, 0, csrf) + "&quantity=1" + options);
+                var unknown = postForm(clientA, path, itemForm(Long.MAX_VALUE, 0, csrf) + "&quantity=1");
+                assertUnavailableItem(forbidden);
+                assertUnavailableItem(unknown);
+                assertEquals(unknown.body(), forbidden.body());
+                assertFalse(forbidden.body().contains("乙的专属用品"));
+            }
+        }
+        assertEquals(before, snapshot(first, second, category));
+
+        // Execute the conditional SQL itself against the guarded database to check both independent predicates.
+        assertEquals(0, cartMapper.updateQuantity(first.id(), secondItem, 0, 1));
+        assertEquals(0, cartMapper.deleteItem(first.id(), secondItem, 0));
+        assertEquals(0, cartMapper.updateQuantity(first.id(), firstItem, 1, 1));
+        assertEquals(0, cartMapper.deleteItem(first.id(), firstItem, 1));
+        assertEquals(before, snapshot(first, second, category));
+    }
+
+    @Test
+    void invalidEditsAndInvalidCsrfLeaveTheCartAndVersionUntouched() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-edit-form-" + key, "表单验收客户");
+        long category = createCategory(key);
+        long product = createProduct(category, "EDIT-FORM-" + key, "表单验收用品", "4.10", 8, "ON_SALE");
+        long item = addFixtureItem(customer.id(), product, 2);
+        var before = cartRows(customer);
+
+        try (HttpClient client = newClient()) {
+            signInViaCart(client, customer);
+            String csrf = csrfFrom(get(client, "/cart"));
+            for (String invalid : List.of("0", "-1", "1.5", "100")) {
+                assertEquals(400, postUpdate(client, item, invalid, 0, csrf).statusCode());
+            }
+            for (String path : List.of("/cart/items/update", "/cart/items/remove")) {
+                String base = "itemId=" + item + "&quantity=3";
+                assertEquals(400, postForm(client, path, base + "&_csrf=" + encode(csrf)).statusCode());
+                var noToken = postForm(client, path, base + "&version=0");
+                var wrongToken = postForm(client, path, base + "&version=0&_csrf=invalid-token");
+                for (var response : List.of(noToken, wrongToken)) {
+                    assertEquals(403, response.statusCode());
+                    includes(response, "表单校验失败，请重新打开页面后提交");
+                }
+            }
+        }
+        assertEquals(before, cartRows(customer));
+    }
+
+    @Test
+    void recoveringStockAndRemovingUnavailableLinesRestoresEligibility() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-recover-" + key, "失效条目验收客户");
+        long category = createCategory(key);
+        long available = createProduct(category, "RECOVER-A-" + key, "可购买用品", "2.10", 8, "ON_SALE");
+        long offShelf = createProduct(category, "RECOVER-B-" + key, "下架用品", "11.30", 6, "DRAFT");
+        long soldOut = createProduct(category, "RECOVER-C-" + key, "售罄用品", "7.49", 0, "ON_SALE");
+        long shortStock = createProduct(category, "RECOVER-D-" + key, "库存不足用品", "3.25", 2, "ON_SALE");
+        long otherShort = createProduct(category, "RECOVER-E-" + key, "待移除库存不足用品", "1.10", 3, "ON_SALE");
+        long availableItem = addFixtureItem(customer.id(), available, 2);
+        long offShelfItem = addFixtureItem(customer.id(), offShelf, 2);
+        long soldOutItem = addFixtureItem(customer.id(), soldOut, 3);
+        long shortItem = addFixtureItem(customer.id(), shortStock, 5);
+        long otherShortItem = addFixtureItem(customer.id(), otherShort, 4);
+        var productsBefore = productRows(category);
+
+        try (HttpClient client = newClient()) {
+            signInViaCart(client, customer);
+            var page = get(client, "/cart");
+            assertCart(page, 16, "4.20");
+            assertEligibility(page, "UNAVAILABLE_ITEMS", "购物车中有商品不可结算");
+            var before = cartRows(customer);
+            String csrf = csrfFrom(page);
+            assertStale(postUpdate(client, offShelfItem, "1", 1, csrf));
+            assertBusinessRejection(postUpdate(client, offShelfItem, "1", 0, csrf), "不存在或已下架");
+            assertBusinessRejection(postUpdate(client, soldOutItem, "1", 0, csrf), "库存不足");
+            assertBusinessRejection(postUpdate(client, shortItem, "3", 0, csrf), "库存不足");
+            assertEquals(before, cartRows(customer));
+
+            assertCartRedirect(postUpdate(client, shortItem, "2", 0, csrf));
+            assertEquals(List.of(Map.of("quantity", 2, "version", 1L)),
+                    database.queryForList("SELECT quantity, version FROM cart_item WHERE id = ?", shortItem));
+            assertCartRedirect(postRemove(client, offShelfItem, 0, csrf));
+            assertCartRedirect(postRemove(client, soldOutItem, 0, csrf));
+            assertCartRedirect(postRemove(client, otherShortItem, 0, csrf));
+            var recovered = get(client, "/cart");
+            assertCart(recovered, 4, "10.70");
+            assertEligibility(recovered, "ELIGIBLE", "整车已满足结算条件");
+            assertEquals(2, cartRows(customer).size());
+
+            assertCartRedirect(postRemove(client, availableItem, 0, csrf));
+            assertCartRedirect(postRemove(client, shortItem, 1, csrf));
+            var empty = get(client, "/cart");
+            assertCart(empty, 0, "0.00");
+            assertEligibility(empty, "EMPTY", "购物车为空，无法结算");
+            assertTrue(cartRows(customer).isEmpty());
+        }
+        assertEquals(productsBefore, productRows(category));
+    }
+
+    @Test
+    void checkoutAmountLimitOnlyAffectsEligibilityAndKeepsTheExactTotal() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-amount-" + key, "金额验收客户");
+        long category = createCategory(key);
+        long product = createProduct(category, "AMOUNT-" + key, "金额验收用品", "9999999999.99", 8, "ON_SALE");
+        var productsBefore = productRows(category);
+
+        try (HttpClient client = newClient()) {
+            signInViaCart(client, customer);
+            String csrf = csrfFrom(get(client, "/cart"));
+            assertAdded(postAdd(client, product, "2", csrf), product);
+            var aboveLimit = get(client, "/cart");
+            assertCart(aboveLimit, 2, "19999999999.98");
+            assertEligibility(aboveLimit, "TOTAL_OUT_OF_RANGE", "商品合计超出可结算金额范围");
+
+            long item = (long) cartRows(customer).getFirst().get("id");
+            assertCartRedirect(postUpdate(client, item, "1", 0, csrf));
+            var atLimit = get(client, "/cart");
+            assertCart(atLimit, 1, "9999999999.99");
+            assertEligibility(atLimit, "ELIGIBLE", "整车已满足结算条件");
+            assertCartRedirect(postUpdate(client, item, "2", 1, csrf));
+            assertEligibility(get(client, "/cart"), "TOTAL_OUT_OF_RANGE", "商品合计超出可结算金额范围");
+        }
+        assertEquals(productsBefore, productRows(category));
+    }
+
+    @Test
     void simultaneousAddsToAnEmptyCartWaitForTheSameUserAndBothIncrementsSurvive() throws Exception {
         String key = UUID.randomUUID().toString().substring(0, 8);
         Account customer = createAccount("cart-parallel-" + key, "并发加购客户");
@@ -371,9 +573,8 @@ class CartMySqlTest {
                 categoryId, sku, name, new BigDecimal(price), stock, status);
     }
 
-    private void addFixtureItem(long userId, long productId, int quantity) {
-        assertEquals(1, database.update("INSERT INTO cart_item (user_id, product_id, quantity) VALUES (?, ?, ?)",
-                userId, productId, quantity));
+    private long addFixtureItem(long userId, long productId, int quantity) {
+        return insert("INSERT INTO cart_item (user_id, product_id, quantity) VALUES (?, ?, ?)", userId, productId, quantity);
     }
 
     private long insert(String query, Object... parameters) {
@@ -440,6 +641,19 @@ class CartMySqlTest {
         return "productId=" + productId + "&quantity=" + encode(quantity) + "&_csrf=" + encode(csrf);
     }
 
+    private HttpResponse<String> postUpdate(HttpClient client, long itemId, String quantity, long version, String csrf)
+            throws Exception {
+        return postForm(client, "/cart/items/update", itemForm(itemId, version, csrf) + "&quantity=" + encode(quantity));
+    }
+
+    private HttpResponse<String> postRemove(HttpClient client, long itemId, long version, String csrf) throws Exception {
+        return postForm(client, "/cart/items/remove", itemForm(itemId, version, csrf));
+    }
+
+    private static String itemForm(long itemId, long version, String csrf) {
+        return "itemId=" + itemId + "&version=" + version + "&_csrf=" + encode(csrf);
+    }
+
     private HttpResponse<String> postForm(HttpClient client, String path, String body) throws Exception {
         return client.send(formRequest(path, body), HttpResponse.BodyHandlers.ofString());
     }
@@ -464,6 +678,23 @@ class CartMySqlTest {
         assertEquals("/cart#cart-product-" + productId, result.headers().firstValue("Location").orElseThrow());
     }
 
+    private static void assertCartRedirect(HttpResponse<String> result) {
+        assertEquals(303, result.statusCode());
+        assertEquals("/cart", result.headers().firstValue("Location").orElseThrow());
+    }
+
+    private static void assertStale(HttpResponse<String> result) {
+        assertEquals(409, result.statusCode());
+        includes(result, "购物车已变化，请刷新后重试");
+        includes(result, "href=\"/cart\">返回购物车</a>");
+    }
+
+    private static void assertUnavailableItem(HttpResponse<String> result) {
+        assertEquals(403, result.statusCode());
+        includes(result, "无法操作该购物车条目，请返回购物车刷新后重试");
+        includes(result, "href=\"/cart\">返回购物车</a>");
+    }
+
     private static void assertBusinessRejection(HttpResponse<String> result, String explanation) {
         assertEquals(422, result.statusCode());
         includes(result, explanation);
@@ -478,6 +709,11 @@ class CartMySqlTest {
         includes(page, "data-cart-count=\"true\">" + quantity + "</b>");
         includes(page, "data-cart-valid-total=\"true\">¥" + total + "</dd>");
         includes(page, "data-cart-payable=\"true\">¥" + total + "</dd>");
+    }
+
+    private static void assertEligibility(HttpResponse<String> page, String value, String explanation) {
+        includes(page, "data-cart-eligibility=\"" + value + "\">" + explanation + "</p>");
+        includes(page, "结算尚未开放");
     }
 
     private static void includes(HttpResponse<String> page, String text) {

@@ -7,6 +7,7 @@
 - `GET /login` 是用户端登录页。商品页导航显示当前账号的显示名，并提供退出入口。客户端认证联合验收见[验收记录](docs/verification/2026-11-24-user-auth-integration.md)。
 - `GET /cart` 显示本人数据库购物车。车页保留下架、售罄和库存不足条目，金额按商品当前价计算，导航徽标统计本人全部件数。阶段 1 的实库验证见[购物车读取验收](docs/verification/2026-11-26-cart-read.md)。
 - `POST /cart/items/add` 支持从商品详情加购。同一账号重复加入同一商品时累加数量，成功后回到车页并定位该商品。 [购物车加购验收](docs/verification/2026-11-26-cart-add.md)
+- 购物车可保存绝对数量并移除条目。车页展示当前整车的结算条件和「结算尚未开放」。 [购物车改量与移除验收](docs/verification/2026-11-26-cart-edit.md)
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
@@ -58,12 +59,16 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | `GET /login`、`POST /login` | GET 展示表单。POST 先检查当前 Session 的 CSRF token，只允许启用的 CUSTOMER 登录。 |
 | `GET /cart` | 只读本人购物车。需要数据库中仍启用的 CUSTOMER。游客先登录，认证后返回 `/cart`。 |
 | `POST /cart/items/add` | 需要有效 CSRF 和仍启用的 CUSTOMER。接受商品 ID 与本次加购数量，成功后 `303` 到购物车。 |
+| `POST /cart/items/update` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人条目 ID、绝对数量 `1–99` 和页面版本，成功后 `303 /cart`。 |
+| `POST /cart/items/remove` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人条目 ID 和页面版本，成功后 `303 /cart`。 |
 | `POST /logout` | 要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
 | 其他未登记请求 | 由安全配置默认拒绝。 |
 
 浏览器提交登录表单时，`CustomerAuthenticationProvider` 经 `UserAuthService` 和 `StoreUserAuthMapper` 验密。认证成功后由框架更新 Session ID，已认证主体只携带 `CustomerIdentity.userId()`。受保护写请求先校验 CSRF。受保护请求进入业务处理前，`CustomerAccessFilter` 按此 ID 复查数据库中的角色和状态。浏览页导航也以复查结果显示用户身份。
 
 购物车通过 `ProtectedCustomerRoute` 接入，控制器用 `@AuthenticationPrincipal CustomerIdentity` 读取已验证的 ID，查询按此限定归属。后续受保护入口沿用同一机制。新增带参数的登录返回目标时，在 `LoginReturnTargets` 中明确允许的地址和参数。写入表单沿用 Thymeleaf 和 Spring Security 的 CSRF 机制。
+
+所有购物车写操作在事务中先锁本人 `store_user` 行。改量和移除按条目 ID、本人 ID 和表单版本条件写入。本人现有条目版本变化返回 `409` 并提示刷新，本人范围查无记录返回带刷新入口的 `403`。失效条目可移除，上架且有库存的条目可降至库存允许的数量。
 
 认证回归可在客户端运行 `./scripts/mvn27 clean verify`。隔离 MySQL 的状态变化和故障用例、真实 HTTP、Chrome 与空闲超时的验证步骤及结果见[客户端认证联合验收](docs/verification/2026-11-24-user-auth-integration.md)。管理端联动验收 AC-06 待管理端可用。
 

@@ -7,6 +7,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -26,6 +27,8 @@ import com.mypetstore.catalog.CatalogProductMapper;
 import com.mypetstore.catalog.CategoryMapper;
 
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -41,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @MockitoBean(types = {CatalogProductMapper.class, CategoryMapper.class})
-class CartAddMvcTest {
+class CartWriteMvcTest {
     private static final long USER_ID = 41;
 
     @Autowired
@@ -85,27 +88,68 @@ class CartAddMvcTest {
                 List.of(" 431"), List.of("0"), List.of("9223372036854775808"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/cart/items/update", "/cart/items/remove"})
+    void anonymousItemChangesClearTheEarlierCartReturnTarget(String path) throws Exception {
+        MockHttpSession session = guestWithCartReturnTarget();
+        mvc.perform(post(path).session(session).with(csrf()).param("itemId", "431").param("version", "0")
+                        .param("quantity", "2"))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/login"));
+        assertLoginReturnsTo(session, "/main");
+        verifyNoInteractions(carts);
+    }
+
     @Test
     void theSecurityChainRejectsUndeclaredMethodAndPathPairs() throws Exception {
-        var identity = UsernamePasswordAuthenticationToken.authenticated(new CustomerIdentity(USER_ID), null,
-                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
-        mvc.perform(get("/cart/items/add").with(authentication(identity)))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/cart").with(authentication(identity)).with(csrf()))
+        for (String path : List.of("/cart/items/add", "/cart/items/update", "/cart/items/remove")) {
+            mvc.perform(get(path).with(authentication(customerIdentity())))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/cart").with(authentication(customerIdentity())).with(csrf()))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(carts);
     }
 
     @Test
     void repeatedQuantityIsRejectedBeforeCartReads() throws Exception {
-        when(accounts.selectCustomerState(USER_ID)).thenReturn(new CustomerStateRow(USER_ID, "加购验收",
-                "CUSTOMER", "ENABLED"));
-        var identity = UsernamePasswordAuthenticationToken.authenticated(new CustomerIdentity(USER_ID), null,
-                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
-        mvc.perform(post("/cart/items/add").with(authentication(identity)).with(csrf())
+        enableTestCustomer();
+        mvc.perform(post("/cart/items/add").with(authentication(customerIdentity())).with(csrf())
                         .param("productId", "431").param("quantity", "2", "2"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(carts);
+    }
+
+    @Test
+    void invalidEditFormsAreRejectedBeforeLockingTheUserRow() throws Exception {
+        enableTestCustomer();
+        for (String quantity : List.of("0", "100", "-1", "1.5", "+2", " 2", "２")) {
+            mvc.perform(post("/cart/items/update").with(authentication(customerIdentity())).with(csrf())
+                            .param("itemId", "431").param("version", "0").param("quantity", quantity))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/cart/items/update").with(authentication(customerIdentity())).with(csrf())
+                        .param("itemId", "431").param("version", "0", "1").param("quantity", "2"))
+                .andExpect(status().isBadRequest());
+        for (String version : List.of("", "-1", "9223372036854775808")) {
+            mvc.perform(post("/cart/items/remove").with(authentication(customerIdentity())).with(csrf())
+                            .param("itemId", "431").param("version", version))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/cart/items/remove").with(authentication(customerIdentity())).with(csrf())
+                        .param("itemId", "0").param("version", "0"))
+                .andExpect(status().isBadRequest());
+        verify(accounts, never()).selectCustomerStateForUpdate(USER_ID);
+        verifyNoInteractions(carts);
+    }
+
+    private static UsernamePasswordAuthenticationToken customerIdentity() {
+        return UsernamePasswordAuthenticationToken.authenticated(new CustomerIdentity(USER_ID), null,
+                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
+    }
+
+    private void enableTestCustomer() {
+        when(accounts.selectCustomerState(USER_ID)).thenReturn(new CustomerStateRow(USER_ID, "购物车验收",
+                "CUSTOMER", "ENABLED"));
     }
 
     private MockHttpSession guestWithCartReturnTarget() throws Exception {

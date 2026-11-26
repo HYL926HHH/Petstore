@@ -22,6 +22,8 @@ import com.mypetstore.web.DecimalFormInput;
 import com.mypetstore.web.TextInput;
 
 import static com.mypetstore.cart.CartRouteConfiguration.ADD_ITEM_PATH;
+import static com.mypetstore.cart.CartRouteConfiguration.REMOVE_ITEM_PATH;
+import static com.mypetstore.cart.CartRouteConfiguration.UPDATE_ITEM_PATH;
 
 final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
     private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
@@ -63,6 +65,8 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
             } else {
                 clearReturnTarget(request);
             }
+        } else if (request.getMethod().equals("POST") && (UPDATE_ITEM_PATH.equals(path) || REMOVE_ITEM_PATH.equals(path))) {
+            clearReturnTarget(request);
         }
         redirect(request, response, "/login");
     }

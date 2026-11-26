@@ -95,7 +95,9 @@ class CartReadMvcTest {
                 .andExpect(xpath("//main//a[@href='/category']").string("去选购"))
                 .andExpect(xpath("//*[@data-cart-count]").string("0"))
                 .andExpect(xpath("//*[@data-cart-valid-total]").string("¥0.00"))
-                .andExpect(xpath("//*[@data-cart-payable]").string("¥0.00"));
+                .andExpect(xpath("//*[@data-cart-payable]").string("¥0.00"))
+                .andExpect(xpath("//*[@data-cart-eligibility='EMPTY']").string("购物车为空，无法结算"))
+                .andExpect(xpath("//main//form").nodeCount(0));
         verify(carts).selectItems(CUSTOMER_ID);
         verifyNoMoreInteractions(carts);
     }
@@ -103,11 +105,11 @@ class CartReadMvcTest {
     @Test
     void cartUsesPrincipalAndDisplaysUnavailableRowsWithoutChargingTheirSubtotals() throws Exception {
         when(carts.selectItems(CUSTOMER_ID)).thenReturn(List.of(
-                new CartItemRow(11, 51, 2, "用品 <试用>", "images/products/FL-DLH-02/1.jpg", new BigDecimal("9.90"), 8, "ON_SALE"),
-                new CartItemRow(12, 52, 3, "已下架商品", "images/missing.jpg", new BigDecimal("31.00"), 0, "DRAFT"),
-                new CartItemRow(13, 53, 1, "已售完商品", "images/logo.png", new BigDecimal("25.45"), 0, "ON_SALE"),
-                new CartItemRow(14, 54, 4, "不足量商品", "images/logo.png", new BigDecimal("2.25"), 1, "ON_SALE"),
-                new CartItemRow(15, 55, 1, "另一件有效商品", "images/logo.png", new BigDecimal("2.25"), 1, "ON_SALE")
+                new CartItemRow(11, 51, 2, 17, "用品 <试用>", "images/products/FL-DLH-02/1.jpg", new BigDecimal("9.90"), 8, "ON_SALE"),
+                new CartItemRow(12, 52, 3, 0, "已下架商品", "images/missing.jpg", new BigDecimal("31.00"), 0, "DRAFT"),
+                new CartItemRow(13, 53, 1, 0, "已售完商品", "images/logo.png", new BigDecimal("25.45"), 0, "ON_SALE"),
+                new CartItemRow(14, 54, 4, 9, "不足量商品", "images/logo.png", new BigDecimal("2.25"), 1, "ON_SALE"),
+                new CartItemRow(15, 55, 1, 0, "另一件有效商品", "images/logo.png", new BigDecimal("2.25"), 1, "ON_SALE")
         ));
 
         mvc.perform(get("/cart").param("userId", "99").param("role", "ADMIN").with(customer("ENABLED")))
@@ -127,8 +129,16 @@ class CartReadMvcTest {
                 .andExpect(xpath("//*[@data-cart-valid-total]").string("¥22.05"))
                 .andExpect(xpath("//*[@data-cart-payable]").string("¥22.05"))
                 .andExpect(xpath("//aside/p[@class='cart-unavailable']").exists())
+                .andExpect(xpath("//*[@data-cart-eligibility='UNAVAILABLE_ITEMS']").string("购物车中有商品不可结算"))
                 .andExpect(xpath("//p[@class='cart-checkout-status']").string("结算尚未开放"))
-                .andExpect(xpath("//main//form | //script").nodeCount(0));
+                .andExpect(xpath("//main//form[@action='/cart/items/update' and @method='post']").nodeCount(3))
+                .andExpect(xpath("//main//form[@action='/cart/items/remove' and @method='post']").nodeCount(5))
+                .andExpect(xpath("//main//form/input[@name='_csrf']").nodeCount(8))
+                .andExpect(xpath("//*[@data-cart-item-id='11']//form[@action='/cart/items/update']/input[@name='version']/@value").string("17"))
+                .andExpect(xpath("//*[@data-cart-item-id='14']//form[@action='/cart/items/update']/input[@name='quantity']/@value").string("4"))
+                .andExpect(xpath("//*[@data-cart-item-id='12']//form[@action='/cart/items/update']").doesNotExist())
+                .andExpect(xpath("//*[@data-cart-item-id='13']//form[@action='/cart/items/update']").doesNotExist())
+                .andExpect(xpath("//script | //main//a[contains(@href, 'order')]").nodeCount(0));
         verify(carts).selectItems(CUSTOMER_ID);
         verifyNoMoreInteractions(carts);
     }
