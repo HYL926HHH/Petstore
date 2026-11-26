@@ -159,11 +159,15 @@ class CartReadMvcTest {
         when(carts.sumQuantity(CUSTOMER_ID)).thenThrow(outage);
 
         for (String path : List.of("/cart", "/main")) {
-            mvc.perform(get(path).with(customer("ENABLED")))
+            var result = mvc.perform(get(path).with(customer("ENABLED")))
                     .andExpect(status().isInternalServerError())
                     .andExpect(content().string(not(containsString("internal-database-fixture-address"))))
                     .andExpect(xpath("//main//*[normalize-space()='购物车还是空的']").doesNotExist())
                     .andExpect(xpath("//*[@data-cart-count]").doesNotExist());
+            if ("/cart".equals(path)) {
+                result.andExpect(xpath("//main/h1").string("购物车暂时无法访问"))
+                        .andExpect(xpath("//main/a[@href='/cart']").exists());
+            }
         }
     }
 

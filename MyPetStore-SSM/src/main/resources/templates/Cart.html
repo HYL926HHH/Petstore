@@ -24,7 +24,8 @@
                             <tr><th scope="col">商品</th><th scope="col">单价</th><th scope="col">数量</th><th scope="col">小计</th></tr>
                             </thead>
                             <tbody>
-                            <tr th:each="line : ${cart.lines()}" th:attr="data-cart-item-id=${line.itemId()}">
+                            <tr th:each="line : ${cart.lines()}" th:id="|cart-product-${line.productId()}|"
+                                th:attr="data-cart-item-id=${line.itemId()}">
                                 <td>
                                     <div class="cart-product">
                                         <img th:src="@{${line.imagePath()}}" alt=""

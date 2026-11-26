@@ -36,11 +36,12 @@ public class UserAuthSecurityConfig {
     SecurityFilterChain userSecurityFilterChain(HttpSecurity http, AuthenticationManager userAuthenticationManager,
                                                 LoginResponses loginResponses, UserAuthService accounts,
                                                 LoginReturnTargets returnTargets,
+                                                CustomerSessionInvalidation sessions,
                                                 ObjectProvider<ProtectedCustomerRoute> extraRoutes,
                                                 @Value("${server.servlet.session.cookie.name}") String sessionCookie)
             throws Exception {
         var rules = protectedRoutes(extraRoutes).stream().map(CustomerAccessFilter.Rule::new).toList();
-        var access = new CustomerAccessFilter(rules, accounts, loginResponses, returnTargets, sessionCookie);
+        var access = new CustomerAccessFilter(rules, accounts, loginResponses, returnTargets, sessions);
         return http
                 .authorizeHttpRequests(requests -> {
                     requests
@@ -73,6 +74,11 @@ public class UserAuthSecurityConfig {
     @Bean
     LoginReturnTargets loginReturnTargets(ObjectProvider<ProtectedCustomerRoute> extraRoutes) {
         return new LoginReturnTargets(protectedRoutes(extraRoutes));
+    }
+
+    @Bean
+    CustomerSessionInvalidation customerSessionInvalidation(@Value("${server.servlet.session.cookie.name}") String sessionCookie) {
+        return new CustomerSessionInvalidation(sessionCookie);
     }
 
     private static List<ProtectedCustomerRoute> protectedRoutes(ObjectProvider<ProtectedCustomerRoute> extraRoutes) {

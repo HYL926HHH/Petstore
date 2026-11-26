@@ -2,10 +2,12 @@ package com.mypetstore.cart;
 
 import java.util.List;
 
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface CartMapper {
@@ -27,4 +29,36 @@ public interface CartMapper {
             """)
     @Options(useCache = false)
     long sumQuantity(@Param("userId") long userId);
+
+    @Select("""
+            SELECT stock, status FROM product WHERE id = #{productId} FOR SHARE
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    CartProductStateRow selectProductForShare(@Param("productId") long productId);
+
+    @Select("""
+            SELECT id AS itemId, quantity, version
+            FROM cart_item
+            WHERE user_id = #{userId} AND product_id = #{productId}
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    CartItemStateRow selectItemForProduct(@Param("userId") long userId, @Param("productId") long productId);
+
+    @Select("SELECT COUNT(*) FROM cart_item WHERE user_id = #{userId}")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    long countItems(@Param("userId") long userId);
+
+    @Insert("""
+            INSERT INTO cart_item (user_id, product_id, quantity)
+            VALUES (#{userId}, #{productId}, #{quantity})
+            """)
+    int insertItem(@Param("userId") long userId, @Param("productId") long productId, @Param("quantity") int quantity);
+
+    @Update("""
+            UPDATE cart_item
+            SET quantity = #{quantity}, version = version + 1
+            WHERE id = #{itemId} AND user_id = #{userId} AND version = #{expectedVersion}
+            """)
+    int updateQuantity(@Param("userId") long userId, @Param("itemId") long itemId,
+                       @Param("expectedVersion") long expectedVersion, @Param("quantity") int quantity);
 }

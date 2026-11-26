@@ -18,7 +18,10 @@ import org.springframework.security.web.authentication.AuthenticationSuccessHand
 
 import com.mypetstore.catalog.CategoryQuery.ProductType;
 import com.mypetstore.catalog.CategoryQuery.Sort;
+import com.mypetstore.web.DecimalFormInput;
 import com.mypetstore.web.TextInput;
+
+import static com.mypetstore.cart.CartRouteConfiguration.ADD_ITEM_PATH;
 
 final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
     private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
@@ -35,8 +38,8 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
         String target = publicTarget(candidate);
         if (target != null) {
             request.getSession().setAttribute(RETURN_TARGET, target);
-        } else if (request.getSession(false) != null) {
-            request.getSession(false).removeAttribute(RETURN_TARGET);
+        } else {
+            clearReturnTarget(request);
         }
     }
 
@@ -53,6 +56,13 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
         String path = appPath(request);
         if (request.getMethod().equals("GET") && protectedGet(path) != null) {
             request.getSession().setAttribute(RETURN_TARGET, path);
+        } else if (request.getMethod().equals("POST") && ADD_ITEM_PATH.equals(path)) {
+            long productId = DecimalFormInput.parseNonNegativeLong(request.getParameterValues("productId")).orElse(0);
+            if (productId > 0) {
+                rememberPublicTarget(request, "/product?id=" + productId);
+            } else {
+                clearReturnTarget(request);
+            }
         }
         redirect(request, response, "/login");
     }
@@ -77,6 +87,13 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
 
     static String appPath(HttpServletRequest request) {
         return request.getRequestURI().substring(request.getContextPath().length());
+    }
+
+    private static void clearReturnTarget(HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session != null) {
+            session.removeAttribute(RETURN_TARGET);
+        }
     }
 
     private ProtectedCustomerRoute protectedGet(String path) {

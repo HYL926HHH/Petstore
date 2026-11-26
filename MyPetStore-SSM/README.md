@@ -6,6 +6,7 @@
 - `GET /product?id=…` 是阶段3的单 SKU 详情，从首页或列表的商品卡片进入。展示上架商品、分类路径、封面相册、价格、库存和文本详情。
 - `GET /login` 是用户端登录页。商品页导航显示当前账号的显示名，并提供退出入口。客户端认证联合验收见[验收记录](docs/verification/2026-11-24-user-auth-integration.md)。
 - `GET /cart` 显示本人数据库购物车。车页保留下架、售罄和库存不足条目，金额按商品当前价计算，导航徽标统计本人全部件数。阶段 1 的实库验证见[购物车读取验收](docs/verification/2026-11-26-cart-read.md)。
+- `POST /cart/items/add` 支持从商品详情加购。同一账号重复加入同一商品时累加数量，成功后回到车页并定位该商品。 [购物车加购验收](docs/verification/2026-11-26-cart-add.md)
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
@@ -34,7 +35,7 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | 变量 | 内容 |
 | --- | --- |
 | `PETSTORE_DB_URL` | 已确认的MySQL JDBC URL，数据库名为`MyPetStore` |
-| `PETSTORE_DB_USERNAME` | 对该课程库有读取权限的实际账号 |
+| `PETSTORE_DB_USERNAME` | 对该课程库有查询、所需事务行锁和购物车写入权限的实际账号 |
 | `PETSTORE_DB_PASSWORD` | 该账号的实际密码；从本机环境配置提供，不写入Git |
 
 `application.yaml`不自动读取`.env`。请在IDE运行配置或启动进程环境中设置以上变量；不要把密码放进命令参数、源码或验收截图。
@@ -56,6 +57,7 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | `GET /main`、`/category`、`/product`、`/demo/product` 及页面静态资源 | 游客可以访问。 |
 | `GET /login`、`POST /login` | GET 展示表单。POST 先检查当前 Session 的 CSRF token，只允许启用的 CUSTOMER 登录。 |
 | `GET /cart` | 只读本人购物车。需要数据库中仍启用的 CUSTOMER。游客先登录，认证后返回 `/cart`。 |
+| `POST /cart/items/add` | 需要有效 CSRF 和仍启用的 CUSTOMER。接受商品 ID 与本次加购数量，成功后 `303` 到购物车。 |
 | `POST /logout` | 要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
 | 其他未登记请求 | 由安全配置默认拒绝。 |
 
@@ -80,7 +82,7 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 
 ## 商品详情参数
 
-`id` 为必填的商品 ID，对应 `product.id`。课程演示数据中 [商品 3](http://localhost:8080/product?id=3) 有可切换的相册。ID 缺失、格式错误或超出 BIGINT 范围返回400。不存在或下架返回404。数量框默认1，可选择1—99的整数，加购按钮当前禁用。
+`id` 为必填的商品 ID，对应 `product.id`。课程演示数据中 [商品 3](http://localhost:8080/product?id=3) 有可切换的相册。ID 缺失、格式错误或超出 BIGINT 范围返回 400。不存在或下架返回 404。有库存的上架商品可加购，数量框默认 1，可选择 1–99 的整数。游客经登录返回原详情，重新确认数量后提交。
 
 ## 商品浏览验收步骤
 

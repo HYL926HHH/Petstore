@@ -7,12 +7,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.ModelAndView;
 
-import com.mypetstore.cart.CartController;
-
 @Slf4j
-@ControllerAdvice(assignableTypes = {
-        HomeController.class, CategoryController.class, ProductDetailController.class, CartController.class
-})
+@ControllerAdvice(assignableTypes = {HomeController.class, CategoryController.class, ProductDetailController.class})
 public class CatalogErrorHandler {
     @ExceptionHandler(CatalogRequestException.class)
     public ModelAndView handleRequestError(CatalogRequestException error) {
@@ -38,7 +34,7 @@ public class CatalogErrorHandler {
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public String handleFailure(Exception exception) {
-        log.warn("商城页面加载失败，类型：{}", exception.getClass().getSimpleName());
+        log.warn("商城商品加载失败，类型：{}", exception.getClass().getSimpleName());
         return "error/500";
     }
 }

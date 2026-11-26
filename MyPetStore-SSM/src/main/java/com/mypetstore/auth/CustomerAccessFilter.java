@@ -14,10 +14,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
-import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
-import org.springframework.security.web.authentication.logout.LogoutHandler;
-import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -32,16 +28,15 @@ final class CustomerAccessFilter extends OncePerRequestFilter {
     private final UserAuthService accounts;
     private final LoginResponses responses;
     private final LoginReturnTargets returnTargets;
-    private final LogoutHandler clearIdentity;
+    private final CustomerSessionInvalidation sessions;
 
     CustomerAccessFilter(List<Rule> protectedRules, UserAuthService accounts, LoginResponses responses,
-                         LoginReturnTargets returnTargets, String sessionCookie) {
+                         LoginReturnTargets returnTargets, CustomerSessionInvalidation sessions) {
         this.protectedRules = protectedRules;
         this.accounts = accounts;
         this.responses = responses;
         this.returnTargets = returnTargets;
-        this.clearIdentity = new CompositeLogoutHandler(
-                new SecurityContextLogoutHandler(), new CookieClearingLogoutHandler(sessionCookie));
+        this.sessions = sessions;
     }
 
     @Override
@@ -73,7 +68,7 @@ final class CustomerAccessFilter extends OncePerRequestFilter {
             return;
         }
         if (displayName.isEmpty()) {
-            clearIdentity.logout(request, response, authentication);
+            sessions.clear(request, response);
             if (rule != null) {
                 loginRequired(request, response);
                 return;
