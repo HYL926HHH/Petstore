@@ -82,14 +82,11 @@ class CartMySqlTest {
         Account second = createAccount("cart-b-" + key, "客户乙");
         long category = createCategory(key);
         long available = createProduct(category, "A-" + key, "甲的用品", "10.75", 8, "ON_SALE");
-        long offShelf = createProduct(category, "B-" + key, "甲的下架商品", "99.00", 0, "DRAFT");
-        long soldOut = createProduct(category, "C-" + key, "甲的售罄商品", "25.00", 0, "ON_SALE");
-        long shortStock = createProduct(category, "D-" + key, "甲的库存不足商品", "4.24", 2, "ON_SALE");
+        long offShelf = createProduct(category, "B-" + key, "甲的下架商品", "99.00", 8, "ON_SALE");
+        long soldOut = createProduct(category, "C-" + key, "甲的售罄商品", "25.00", 8, "ON_SALE");
+        long shortStock = createProduct(category, "D-" + key, "甲的库存不足商品", "4.24", 8, "ON_SALE");
         long other = createProduct(category, "E-" + key, "乙的用品", "11.26", 4, "ON_SALE");
-        addFixtureItem(first.id(), available, 2);
-        addFixtureItem(first.id(), offShelf, 3);
-        addFixtureItem(first.id(), soldOut, 1);
-        addFixtureItem(first.id(), shortStock, 5);
+        var productsBeforeAdd = productRows(category);
 
         try (HttpClient clientA = newClient(); HttpClient clientB = newClient()) {
             signInViaCart(clientA, first);
@@ -100,7 +97,21 @@ class CartMySqlTest {
             includes(empty, ">去选购</a>");
             addFixtureItem(second.id(), other, 4);
 
+            String csrf = csrfFrom(get(clientA, "/cart"));
+            assertAdded(postAdd(clientA, available, "2", csrf), available);
+            assertAdded(postAdd(clientA, offShelf, "3", csrf), offShelf);
+            assertAdded(postAdd(clientA, soldOut, "1", csrf), soldOut);
+            assertAdded(postAdd(clientA, shortStock, "5", csrf), shortStock);
+            assertEquals(productsBeforeAdd, productRows(category));
+            var availableCart = get(clientA, "/cart");
+            assertCart(availableCart, 11, "364.70");
+            assertEligibility(availableCart, "ELIGIBLE", "整车已满足结算条件");
+            var beforeAvailabilityChange = snapshot(first, second, category);
+            assertEquals(1, database.update("UPDATE product SET status = 'DRAFT', version = version + 1 WHERE id = ?", offShelf));
+            assertEquals(1, database.update("UPDATE product SET stock = 0, version = version + 1 WHERE id = ?", soldOut));
+            assertEquals(1, database.update("UPDATE product SET stock = 2, version = version + 1 WHERE id = ?", shortStock));
             var before = snapshot(first, second, category);
+            assertEquals(beforeAvailabilityChange.cartItems(), before.cartItems());
             var firstCart = get(clientA, "/cart?userId=" + second.id() + "&role=ADMIN");
             assertCart(firstCart, 11, "21.50");
             includes(firstCart, "甲的用品");
@@ -108,7 +119,7 @@ class CartMySqlTest {
             includes(firstCart, ">售罄</p>");
             includes(firstCart, ">库存不足</p>");
             includes(firstCart, "金额仅含有效商品");
-            includes(firstCart, "结算尚未开放");
+            assertEligibility(firstCart, "UNAVAILABLE_ITEMS", "购物车中有商品不可结算");
             assertFalse(firstCart.body().contains("乙的用品"));
 
             var secondCart = get(clientB, "/cart?userId=" + first.id());
@@ -433,14 +444,7 @@ class CartMySqlTest {
             String csrfFirst = csrfFrom(get(first, "/product?id=" + product));
             String csrfSecond = csrfFrom(get(second, "/product?id=" + product));
             assertTrue(cartRows(customer).isEmpty());
-            coordinator.setAutoCommit(false);
-            long connectionId = connectionId(coordinator);
-            try (var statement = coordinator.prepareStatement("SELECT id FROM store_user WHERE id = ? FOR UPDATE")) {
-                statement.setLong(1, customer.id());
-                try (var result = statement.executeQuery()) {
-                    assertTrue(result.next());
-                }
-            }
+            long connectionId = lockUserRow(coordinator, customer.id());
 
             var two = first.sendAsync(formRequest("/cart/items/add", formAdd(product, "2", csrfFirst)),
                     HttpResponse.BodyHandlers.ofString());
@@ -456,6 +460,111 @@ class CartMySqlTest {
         assertEquals(List.of(Map.of("quantity", 5, "version", 1L)),
                 database.queryForList("SELECT quantity, version FROM cart_item WHERE user_id = ? AND product_id = ?",
                         customer.id(), product));
+        assertEquals(productsBefore, productRows(category));
+        System.out.println("MySQL cart concurrency: same SKU, 2 waiting transactions and threads, 303 + 303, one row, quantity 5, version 1");
+    }
+
+    @Test
+    void simultaneousNewSkusCompeteForTheTwentiethSlot() throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-parallel-limit-" + key, "并发种类客户");
+        long category = createCategory(key);
+        for (int i = 0; i < 19; i++) {
+            String status = i == 0 ? "DRAFT" : "ON_SALE";
+            long product = createProduct(category, "PARALLEL-LIMIT-" + key + "-" + i, "已有用品 " + i, "2.10", 8, status);
+            addFixtureItem(customer.id(), product, 1);
+        }
+        long productA = createProduct(category, "PARALLEL-LIMIT-A-" + key, "候选用品 A", "4.00", 8, "ON_SALE");
+        long productB = createProduct(category, "PARALLEL-LIMIT-B-" + key, "候选用品 B", "4.50", 8, "ON_SALE");
+        var before = cartRows(customer);
+        var productsBefore = productRows(category);
+
+        try (HttpClient first = newClient(); HttpClient second = newClient(); var coordinator = dataSource.getConnection()) {
+            signInViaCart(first, customer);
+            signInViaCart(second, customer);
+            String csrfFirst = csrfFrom(get(first, "/product?id=" + productA));
+            String csrfSecond = csrfFrom(get(second, "/product?id=" + productB));
+            assertEquals(19, before.size());
+            long connectionId = lockUserRow(coordinator, customer.id());
+
+            var addA = first.sendAsync(formRequest("/cart/items/add", formAdd(productA, "2", csrfFirst)),
+                    HttpResponse.BodyHandlers.ofString());
+            var addB = second.sendAsync(formRequest("/cart/items/add", formAdd(productB, "3", csrfSecond)),
+                    HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(customer.id(), connectionId, 2);
+            assertFalse(addA.isDone());
+            assertFalse(addB.isDone());
+            coordinator.commit();
+
+            var responseA = addA.get(8, TimeUnit.SECONDS);
+            var responseB = addB.get(8, TimeUnit.SECONDS);
+            boolean firstWon = responseA.statusCode() == 303;
+            assertAdded(firstWon ? responseA : responseB, firstWon ? productA : productB);
+            assertBusinessRejection(firstWon ? responseB : responseA, "最多 20 种");
+            var after = cartRows(customer);
+            assertEquals(20, after.size());
+            assertEquals(before, after.subList(0, 19));
+            var newItem = after.getLast();
+            assertEquals(firstWon ? productA : productB, newItem.get("product_id"));
+            assertEquals(firstWon ? 2 : 3, newItem.get("quantity"));
+            assertEquals(0L, newItem.get("version"));
+            System.out.printf("MySQL cart concurrency: twentieth SKU, 2 waiting transactions and threads, A=%d B=%d, 20 rows, new quantity %d, version 0%n",
+                    responseA.statusCode(), responseB.statusCode(), newItem.get("quantity"));
+        }
+        assertEquals(productsBefore, productRows(category));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void simultaneousUpdateAndRemovalOfTheSameVersionOnlyAffectTheItemOnce(boolean updateQueuesFirst) throws Exception {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Account customer = createAccount("cart-parallel-edit-" + key, "并发版本客户");
+        long category = createCategory(key);
+        long product = createProduct(category, "PARALLEL-EDIT-" + key, "并发版本用品", "4.00", 8, "ON_SALE");
+        long item = addFixtureItem(customer.id(), product, 2);
+        var productsBefore = productRows(category);
+        try (HttpClient first = newClient(); HttpClient second = newClient(); var coordinator = dataSource.getConnection()) {
+            signInViaCart(first, customer);
+            signInViaCart(second, customer);
+            String csrfFirst = csrfFrom(get(first, "/cart"));
+            String csrfSecond = csrfFrom(get(second, "/cart"));
+            var update = formRequest("/cart/items/update", itemForm(item, 0, csrfFirst) + "&quantity=4");
+            var remove = formRequest("/cart/items/remove", itemForm(item, 0, csrfSecond));
+            long connectionId = lockUserRow(coordinator, customer.id());
+
+            var queuedFirst = updateQueuesFirst ? first.sendAsync(update, HttpResponse.BodyHandlers.ofString())
+                    : second.sendAsync(remove, HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(customer.id(), connectionId, 1);
+            var queuedSecond = updateQueuesFirst ? second.sendAsync(remove, HttpResponse.BodyHandlers.ofString())
+                    : first.sendAsync(update, HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(customer.id(), connectionId, 2);
+            assertFalse(queuedFirst.isDone());
+            assertFalse(queuedSecond.isDone());
+            coordinator.commit();
+
+            var responseFirst = queuedFirst.get(8, TimeUnit.SECONDS);
+            var responseSecond = queuedSecond.get(8, TimeUnit.SECONDS);
+            var updateResponse = updateQueuesFirst ? responseFirst : responseSecond;
+            var removeResponse = updateQueuesFirst ? responseSecond : responseFirst;
+            var after = cartRows(customer);
+            if (updateResponse.statusCode() == 303) {
+                assertCartRedirect(updateResponse);
+                assertStale(removeResponse);
+                assertEquals(1, after.size());
+                var updated = after.getFirst();
+                assertEquals(item, updated.get("id"));
+                assertEquals(product, updated.get("product_id"));
+                assertEquals(4, updated.get("quantity"));
+                assertEquals(1L, updated.get("version"));
+            } else {
+                assertUnavailableItem(updateResponse);
+                assertCartRedirect(removeResponse);
+                assertTrue(after.isEmpty());
+            }
+            System.out.printf("MySQL cart concurrency: same version, 2 waiting transactions and threads, update=%d remove=%d, %s%n",
+                    updateResponse.statusCode(), removeResponse.statusCode(),
+                    after.isEmpty() ? "no row" : "one row, quantity 4, version 1");
+        }
         assertEquals(productsBefore, productRows(category));
     }
 
@@ -526,11 +635,24 @@ class CartMySqlTest {
         }
     }
 
-    private void awaitUserRowWait(long userId, long connectionId, long expectedWaiters) throws InterruptedException {
+    private static long lockUserRow(Connection coordinator, long userId) throws Exception {
+        coordinator.setAutoCommit(false);
+        long connectionId = connectionId(coordinator);
+        try (var statement = coordinator.prepareStatement("SELECT id FROM store_user WHERE id = ? FOR UPDATE")) {
+            statement.setLong(1, userId);
+            try (var result = statement.executeQuery()) {
+                assertTrue(result.next());
+            }
+        }
+        return connectionId;
+    }
+
+    private void awaitUserRowWait(long userId, long connectionId, int expectedWaiters) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        UserRowWaiters waiting = null;
         while (System.nanoTime() < deadline) {
-            Long waiting = database.queryForObject("""
-                    SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID)
+            waiting = database.queryForObject("""
+                    SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID), COUNT(DISTINCT w.REQUESTING_THREAD_ID)
                     FROM performance_schema.data_lock_waits w
                     JOIN performance_schema.data_locks requested
                       ON requested.ENGINE = w.ENGINE AND requested.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
@@ -541,16 +663,20 @@ class CartMySqlTest {
                       AND requested.OBJECT_NAME = 'store_user' AND requested.INDEX_NAME = 'PRIMARY'
                       AND requested.LOCK_TYPE = 'RECORD' AND requested.LOCK_STATUS = 'WAITING'
                       AND requested.LOCK_MODE = 'X,REC_NOT_GAP' AND requested.LOCK_DATA = ?
-                      AND held.LOCK_STATUS = 'GRANTED' AND held.LOCK_DATA = requested.LOCK_DATA
+                      AND held.OBJECT_SCHEMA = requested.OBJECT_SCHEMA AND held.OBJECT_NAME = requested.OBJECT_NAME
+                      AND held.INDEX_NAME = requested.INDEX_NAME AND held.LOCK_DATA = requested.LOCK_DATA
+                      AND held.LOCK_TYPE = 'RECORD' AND held.LOCK_STATUS = 'GRANTED' AND held.LOCK_MODE = 'X,REC_NOT_GAP'
                       AND w.REQUESTING_ENGINE_TRANSACTION_ID <> w.BLOCKING_ENGINE_TRANSACTION_ID
+                      AND w.REQUESTING_THREAD_ID <> w.BLOCKING_THREAD_ID
                       AND blocker.PROCESSLIST_ID = ?
-                    """, Long.class, Long.toString(userId), connectionId);
-            if (Long.valueOf(expectedWaiters).equals(waiting)) {
+                    """, (row, rowNumber) -> new UserRowWaiters(row.getInt(1), row.getInt(2)), Long.toString(userId), connectionId);
+            if (waiting != null && waiting.transactions() == expectedWaiters && waiting.threads() == expectedWaiters) {
                 return;
             }
             Thread.sleep(35);
         }
-        throw new AssertionError("No MySQL wait on the requested user primary-key row was observed");
+        throw new AssertionError("Expected " + expectedWaiters + " distinct transactions and threads waiting on the same"
+                + " MySQL user primary-key row. Last observation: " + waiting);
     }
 
     private long createCategory(String key) {
@@ -721,6 +847,9 @@ class CartMySqlTest {
     }
 
     private record Account(long id, String username, String password) {
+    }
+
+    private record UserRowWaiters(int transactions, int threads) {
     }
 
     private record Snapshot(List<Map<String, Object>> cartItems, List<Map<String, Object>> products) {

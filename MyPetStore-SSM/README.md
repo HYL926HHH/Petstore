@@ -8,6 +8,7 @@
 - `GET /cart` 显示本人数据库购物车。车页保留下架、售罄和库存不足条目，金额按商品当前价计算，导航徽标统计本人全部件数。阶段 1 的实库验证见[购物车读取验收](docs/verification/2026-11-26-cart-read.md)。
 - `POST /cart/items/add` 支持从商品详情加购。同一账号重复加入同一商品时累加数量，成功后回到车页并定位该商品。 [购物车加购验收](docs/verification/2026-11-26-cart-add.md)
 - 购物车可保存绝对数量并移除条目。车页展示当前整车的结算条件和「结算尚未开放」。 [购物车改量与移除验收](docs/verification/2026-11-26-cart-edit.md)
+- 购物车三组真实 MySQL 并发、Chrome 和 Safari 持久化、应用重启及回归结果见[购物车联合验收](docs/verification/2026-11-26-cart-integration.md)。
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
