@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>结算确认暂时无法访问 | MyPetStore</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<main class="catalog-error">
+    <h1>结算确认暂时无法访问</h1>
+    <p>请稍后重试。</p>
+    <a class="home-primary" th:href="@{/checkout}">重新打开结算</a>
+    <a th:href="@{/cart}">返回购物车</a>
+</main>
+</body>
+</html>

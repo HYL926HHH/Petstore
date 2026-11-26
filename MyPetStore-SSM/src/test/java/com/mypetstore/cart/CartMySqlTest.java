@@ -839,7 +839,7 @@ class CartMySqlTest {
 
     private static void assertEligibility(HttpResponse<String> page, String value, String explanation) {
         includes(page, "data-cart-eligibility=\"" + value + "\">" + explanation + "</p>");
-        includes(page, "结算尚未开放");
+        assertEquals("ELIGIBLE".equals(value), page.body().contains("href=\"/checkout\""));
     }
 
     private static void includes(HttpResponse<String> page, String text) {

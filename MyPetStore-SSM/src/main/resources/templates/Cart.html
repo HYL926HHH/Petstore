@@ -87,7 +87,8 @@
                 <p class="cart-unavailable" th:if="${cart.hasUnavailableItems()}">金额仅含有效商品。</p>
                 <p class="cart-eligibility" th:attr="data-cart-eligibility=${cart.checkoutEligibility().name()}"
                    th:text="${cart.checkoutEligibility().label()}">购物车为空，无法结算</p>
-                <p class="cart-checkout-status">结算尚未开放</p>
+                <a class="home-primary cart-checkout-link" th:if="${cart.checkoutEligibility().name() == 'ELIGIBLE'}"
+                   th:href="@{/checkout}">去结算</a>
             </aside>
         </div>
     </main>

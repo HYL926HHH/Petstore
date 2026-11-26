@@ -97,6 +97,7 @@ class CartReadMvcTest {
                 .andExpect(xpath("//*[@data-cart-valid-total]").string("¥0.00"))
                 .andExpect(xpath("//*[@data-cart-payable]").string("¥0.00"))
                 .andExpect(xpath("//*[@data-cart-eligibility='EMPTY']").string("购物车为空，无法结算"))
+                .andExpect(xpath("//main//a[@href='/checkout']").doesNotExist())
                 .andExpect(xpath("//main//form").nodeCount(0));
         verify(carts).selectItems(CUSTOMER_ID);
         verifyNoMoreInteractions(carts);
@@ -130,7 +131,7 @@ class CartReadMvcTest {
                 .andExpect(xpath("//*[@data-cart-payable]").string("¥22.05"))
                 .andExpect(xpath("//aside/p[@class='cart-unavailable']").exists())
                 .andExpect(xpath("//*[@data-cart-eligibility='UNAVAILABLE_ITEMS']").string("购物车中有商品不可结算"))
-                .andExpect(xpath("//p[@class='cart-checkout-status']").string("结算尚未开放"))
+                .andExpect(xpath("//main//a[@href='/checkout']").doesNotExist())
                 .andExpect(xpath("//main//form[@action='/cart/items/update' and @method='post']").nodeCount(3))
                 .andExpect(xpath("//main//form[@action='/cart/items/remove' and @method='post']").nodeCount(5))
                 .andExpect(xpath("//main//form/input[@name='_csrf']").nodeCount(8))
@@ -139,6 +140,18 @@ class CartReadMvcTest {
                 .andExpect(xpath("//*[@data-cart-item-id='12']//form[@action='/cart/items/update']").doesNotExist())
                 .andExpect(xpath("//*[@data-cart-item-id='13']//form[@action='/cart/items/update']").doesNotExist())
                 .andExpect(xpath("//script | //main//a[contains(@href, 'order')]").nodeCount(0));
+        verify(carts).selectItems(CUSTOMER_ID);
+        verifyNoMoreInteractions(carts);
+    }
+
+    @Test
+    void aFullyEligibleCartLinksToCheckout() throws Exception {
+        when(carts.selectItems(CUSTOMER_ID)).thenReturn(List.of(
+                new CartItemRow(11, 51, 2, 7, "验收用品", "images/logo.png", new BigDecimal("32.50"), 12, "ON_SALE")));
+
+        mvc.perform(get("/cart").with(customer("ENABLED")))
+                .andExpect(status().isOk())
+                .andExpect(xpath("//main//a[@href='/checkout']").string("去结算"));
         verify(carts).selectItems(CUSTOMER_ID);
         verifyNoMoreInteractions(carts);
     }

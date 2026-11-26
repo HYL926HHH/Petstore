@@ -12,9 +12,13 @@ import com.mypetstore.cart.CartService;
 import com.mypetstore.catalog.CategoryController;
 import com.mypetstore.catalog.HomeController;
 import com.mypetstore.catalog.ProductDetailController;
+import com.mypetstore.order.CheckoutController;
+
+import static com.mypetstore.order.OrderRouteConfiguration.CHECKOUT_PATH;
 
 @ControllerAdvice(assignableTypes = {
-        HomeController.class, CategoryController.class, ProductDetailController.class, CartController.class
+        HomeController.class, CategoryController.class, ProductDetailController.class, CartController.class,
+        CheckoutController.class
 })
 class CustomerNavigationAdvice {
     private final LoginReturnTargets returnTargets;
@@ -30,7 +34,8 @@ class CustomerNavigationAdvice {
         Object displayName = request.getAttribute(CustomerAccessFilter.DISPLAY_NAME);
         model.addAttribute("customerDisplayName", displayName);
         model.addAttribute("loginReturnTo", returnTargets.currentPublicTarget(request));
-        if (!"/cart".equals(LoginReturnTargets.appPath(request))) {
+        String path = LoginReturnTargets.appPath(request);
+        if (!"/cart".equals(path) && !CHECKOUT_PATH.equals(path)) {
             long quantity = customer != null && displayName != null ? carts.countQuantity(customer.userId()) : 0;
             model.addAttribute("cartQuantity", quantity);
         }
