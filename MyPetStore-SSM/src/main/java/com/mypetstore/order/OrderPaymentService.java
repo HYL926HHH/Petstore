@@ -36,25 +36,32 @@ public class OrderPaymentService {
 
     @Transactional
     public PaymentResult submit(long userId, long orderId, PaymentOutcome outcome) {
+        if (outcome == null) {
+            throw new IllegalArgumentException("模拟支付动作不能为空");
+        }
         // 与取消订单共用 sales_order.PRIMARY 排他行锁，先锁再按当前读最新状态决策
         var order = orders.lockOwnedOrder(userId, orderId);
         if (order == null) {
             throw new OrderPaymentRejected(ORDER_UNAVAILABLE);
         }
         if (order.status() == OrderStatus.PENDING_PAYMENT) {
-            if (outcome == PaymentOutcome.FAILURE) {
-                return PaymentResult.FAILED;
-            }
-            LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
-            LocalDateTime paidAt = now.isBefore(order.createdAt()) ? order.createdAt() : now;
-            String paymentNo = paymentNumbers.nextPaymentNo();
-            requireOne(orders.markPendingOrderPaid(userId, orderId, paymentNo, paidAt));
-            return PaymentResult.PAID;
+            return switch (outcome) {
+                case FAILURE -> PaymentResult.FAILED;
+                case SUCCESS -> markPaid(userId, orderId, order.createdAt());
+            };
         }
         if (order.status() == OrderStatus.PAID && outcome == PaymentOutcome.SUCCESS) {
             return PaymentResult.ALREADY_PAID;
         }
         throw new OrderPaymentRejected(STATE_CONFLICT);
+    }
+
+    private PaymentResult markPaid(long userId, long orderId, LocalDateTime createdAt) {
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime paidAt = now.isBefore(createdAt) ? createdAt : now;
+        String paymentNo = paymentNumbers.nextPaymentNo();
+        requireOne(orders.markPendingOrderPaid(userId, orderId, paymentNo, paidAt));
+        return PaymentResult.PAID;
     }
 
     private static void requireOne(int affected) {

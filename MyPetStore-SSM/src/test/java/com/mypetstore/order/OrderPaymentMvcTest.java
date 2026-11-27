@@ -1,6 +1,7 @@
 package com.mypetstore.order;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +37,7 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -69,6 +71,9 @@ class OrderPaymentMvcTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private OrderPaymentService paymentService;
 
     @Autowired
     private PasswordEncoder passwords;
@@ -441,6 +446,46 @@ class OrderPaymentMvcTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(xpath("//main/a[@href='/orders']").doesNotExist())
                 .andExpect(content().string(not(containsString("internal-auth-filter"))));
+    }
+
+    @Test
+    void encodedPaymentRouteMatchesCanonicalReturnTargetsBadgeSkipAndOrderErrorPage() throws Exception {
+        // 1. 匿名访问等价编码 GET 路径，登录后仍回到规范化支付页
+        var encodedGetSession = new MockHttpSession();
+        mvc.perform(get(URI.create("/orders/%70ayment?id=00015&amount=0.01")).session(encodedGetSession))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/login"));
+        signIn(encodedGetSession, "/orders/payment?id=15");
+
+        // 2. 匿名带有效 CSRF 提交等价编码 POST 路径，清除旧回跳并登录后落到 /main
+        var encodedPostSession = new MockHttpSession();
+        mvc.perform(get("/orders/payment?id=15").session(encodedPostSession))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/login"));
+        mvc.perform(post(URI.create("/orders/%70ayment")).session(encodedPostSession).with(csrf())
+                        .param("orderId", "15").param("outcome", "SUCCESS"))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/login"));
+        signIn(encodedPostSession, "/main");
+
+        // 3. 已鉴权的无效编码 POST 路径返回 400 且不触发 CartMapper.sumQuantity 或订单 SQL
+        mvc.perform(post(URI.create("/orders/%70ayment")).with(customer()).with(csrf())
+                        .param("orderId", "15").param("outcome", "INVALID"))
+                .andExpect(status().isBadRequest())
+                .andExpect(xpath("//main/a[@href='/orders']").exists());
+        verifyNoInteractions(orders, products, carts);
+
+        // 4. 编码 GET 支付查询异常走订单 500 错误页并提供 /orders 入口
+        when(orders.selectOwnedOrder(CUSTOMER_ID, ORDER_ID))
+                .thenThrow(new DataAccessResourceFailureException("internal-encoded-read"));
+        mvc.perform(get(URI.create("/orders/%70ayment?id=15")).with(customer()))
+                .andExpect(status().isInternalServerError())
+                .andExpect(xpath("//main/a[@href='/orders']").exists())
+                .andExpect(xpath("//main/a[@href='/checkout' or @href='/cart']").doesNotExist())
+                .andExpect(content().string(not(containsString("internal-encoded-read"))));
+    }
+
+    @Test
+    void serviceRejectsNullOutcomeWithoutLockingOrUpdatingOrder() {
+        assertThrows(IllegalArgumentException.class, () -> paymentService.submit(CUSTOMER_ID, ORDER_ID, null));
+        verifyNoInteractions(orders, products, carts);
     }
 
     private void signIn(MockHttpSession session, String destination) throws Exception {

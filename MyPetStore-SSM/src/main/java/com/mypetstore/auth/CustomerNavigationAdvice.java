@@ -6,6 +6,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.servlet.HandlerMapping;
 
 import com.mypetstore.cart.CartController;
 import com.mypetstore.cart.CartService;
@@ -39,7 +40,7 @@ class CustomerNavigationAdvice {
         Object displayName = request.getAttribute(CustomerAccessFilter.DISPLAY_NAME);
         model.addAttribute("customerDisplayName", displayName);
         model.addAttribute("loginReturnTo", returnTargets.currentPublicTarget(request));
-        String path = LoginReturnTargets.appPath(request);
+        String path = matchedRoutePath(request);
         boolean skipCartCount = "/cart".equals(path) || CHECKOUT_PATH.equals(path)
                 || CREATE_PATH.equals(path) || CANCEL_PATH.equals(path)
                 || (PAYMENT_PATH.equals(path) && "POST".equals(request.getMethod()));
@@ -47,5 +48,10 @@ class CustomerNavigationAdvice {
             long quantity = customer != null && displayName != null ? carts.countQuantity(customer.userId()) : 0;
             model.addAttribute("cartQuantity", quantity);
         }
+    }
+
+    private static String matchedRoutePath(HttpServletRequest request) {
+        Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        return matched != null ? matched.toString() : LoginReturnTargets.appPath(request);
     }
 }

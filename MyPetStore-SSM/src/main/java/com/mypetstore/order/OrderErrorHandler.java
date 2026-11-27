@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.ModelAndView;
 
 import com.mypetstore.auth.CustomerSessionInvalidation;
@@ -53,7 +54,9 @@ public class OrderErrorHandler {
     @ExceptionHandler(Exception.class)
     ModelAndView unavailable(Exception failure, HttpServletRequest request) {
         log.warn("订单请求处理失败，类型：{}", failure.getClass().getSimpleName());
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String path = matched != null ? matched.toString()
+                : request.getRequestURI().substring(request.getContextPath().length());
         if (ORDERS_PATH.equals(path) || DETAIL_PATH.equals(path) || CANCEL_PATH.equals(path) || PAYMENT_PATH.equals(path)) {
             return orderError(HttpStatus.INTERNAL_SERVER_ERROR, "订单暂时无法访问", "请稍后重试。");
         }

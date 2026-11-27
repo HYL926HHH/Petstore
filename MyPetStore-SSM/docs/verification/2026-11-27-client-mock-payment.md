@@ -19,24 +19,29 @@
 
 ### 常规构建与 MVC 验收
 
-- 运行 `./scripts/mvn27 -o -B -ntp clean verify`：**193 项测试声明中 153 项通过（含新增 17 项 `OrderPaymentMvcTest`）、0 失败、0 错误、40 项显式实库声明默认跳过，`BUILD SUCCESS`**。
-- `OrderPaymentMvcTest` 覆盖：详情入口替换与非待支付隐藏、GET 只读不查商品/明细与无金额字段、GET/POST 参数 `400`（已鉴权 POST `400` 零订单/商品/购物车 SQL）、CSRF `403`、归属/不存在同体 `403`、非待支付与非法迁移 `409`、影响行数非 1 及业务/导航 DB 故障走 `OrderErrorHandler` 返回 `500` 带 `/orders`、认证复查故障沿用认证 `500` 错误页、同会话登录回跳全分支（规范化合法 ID、非法 ID 回 `/orders`、公开 `returnTo` 回 `/main`、匿名 POST 清旧目标回 `/main`）、禁用账号拒绝、以及真实跟随 `303` 的 Flash 归属校验（双标签页反序打开、普通详情 GET 不取提示、跨订单/跨会话/伪造参数不串、串行刷新清空、状态变更后抑制过时提示）。 [支付 MVC 测试](../../src/test/java/com/mypetstore/order/OrderPaymentMvcTest.java)
+- 运行 `./scripts/mvn27 -o -B -ntp clean verify`：**196 项测试声明中 155 项通过（含 19 项 `OrderPaymentMvcTest`）、0 失败、0 错误、41 项显式实库声明默认跳过，`BUILD SUCCESS`**。
+- `OrderPaymentMvcTest` 覆盖：详情入口替换与非待支付隐藏、GET 只读不查商品/明细与无金额字段、GET/POST 参数 `400`（已鉴权 POST `400` 零订单/商品/购物车 SQL）、CSRF `403`、归属/不存在同体 `403`、非待支付与非法迁移 `409`、影响行数非 1 及业务/导航 DB 故障走 `OrderErrorHandler` 返回 `500` 带 `/orders`、认证复查故障沿用认证 `500` 错误页、同会话登录回跳全分支（规范化合法 ID、非法 ID 回 `/orders`、公开 `returnTo` 回 `/main`、匿名 POST 清旧目标回 `/main`）、禁用账号拒绝、真实跟随 `303` 的 Flash 归属校验（双标签页反序打开、普通详情 GET 不取提示、跨订单/跨会话/伪造参数不串、串行刷新清空、状态变更后抑制过时提示）、等价编码路径 `/orders/%70ayment` 四条回归（匿名 GET/POST 回跳、已鉴权无效 POST 零 `CartMapper.sumQuantity`、支付查询 500 含 `/orders`），以及 `OrderPaymentService.submit(..., null)` 服务边界拒绝零写库。 [支付 MVC 测试](../../src/test/java/com/mypetstore/order/OrderPaymentMvcTest.java)
 
 ### 隔离 MySQL 8.4.10 阶段 1 实库验收
 
-使用独立临时实例（MySQL `8.4.10`，非 `3306` 回环端口 `33181`，独立临时数据目录与 socket，`performance_schema=ON`，空库仅导入一次原版 `01-schema.sql`）。`ClientOrderMySqlTest` 全套 **39 项通过、0 失败、0 错误**（原有 33 项订单/取消测试全部回归通过，新增 6 项模拟支付阶段 1 实库测试执行通过）。 [实库测试](../../src/test/java/com/mypetstore/order/ClientOrderMySqlTest.java)
+使用独立临时实例（MySQL `8.4.10`，非 `3306` 回环端口 `33182`，独立临时数据目录与 socket，`performance_schema=ON`，空库仅导入一次原版 `01-schema.sql`）。`ClientOrderMySqlTest` 全套 **40 项通过、0 失败、0 错误**（原有 33 项订单/取消测试全部回归通过，新增 7 项模拟支付阶段 1 实库测试执行通过）。 [实库测试](../../src/test/java/com/mypetstore/order/ClientOrderMySqlTest.java)
 
 | 场景 | 预期 | 隔离库实测与前后数据库对照 |
 | --- | --- | --- |
-| 失败 → 成功 → 间隔 5 秒重复成功（AC-20） | 失败零写入且可重试/取消；成功写入 `PAID`/`MOCK`/唯一凭证/首次时间；间隔重复成功保留首次凭证、`paid_at` 与 `updated_at`，库存与版本全程不变 | 真实下单生成两明细待支付单（总额 `83.00`，A `10:v8`、B `7:v4`，车空）。模拟失败返回 `303`，独立自动提交连接比对 `sales_order` 整行（含 `updated_at`、支付三字段全 `NULL`）、明细、商品与购物车与提交前逐字段相等，跟随 `303` 显示失败提示与支付/取消入口，串行刷新后提示清空。随后模拟成功写入 `PAID`/`MOCK`/`MOCK-dc74a3d059cd4a4ca86ac7d37056dbdb`/`2026-11-27 17:41:01`（`paid_at == updated_at`），详情显示待发货/已模拟支付/凭证/时间且隐藏支付与取消入口。时钟推进 5 秒后重复成功返回 `303`，跟随详情显示已处理提示与原凭证时间，独立连接核对四表全字段与首次支付后完全一致，库存保持 `10:v8`、`7:v4`。 |
-| 金额与成交明细快照（AC-19） | 下单后商品涨价、改名、换封面、下架、售罄后仍按原 `total_amount` 展示并完成模拟支付，额外价格表单字段无效 | 下单后将 A 涨价至 `99.90` 并下架为 `DRAFT`、B 涨价至 `45.00` 且售罄（库存 `0`）。`GET /orders/payment` 返回 `200` 仅展示 `¥83.00`；提交 `SUCCESS` 并夹带 `totalAmount=0.01&amount=0.01&price=0.01&unitPrice=0.01` 成功转 `PAID`；独立连接核对 `sales_order.total_amount = 83.00`、两条 `sales_order_item` 全字段快照与改价后 `product` 均未变化，详情仍展示原商品名、封面、单价小计与 `¥83.00`。 |
+| 失败 → 成功 → 间隔 5 秒重复成功（AC-20） | 失败零写入且可重试/取消；成功写入 `PAID`/`MOCK`/唯一凭证/首次时间；间隔重复成功保留首次凭证、`paid_at` 与 `updated_at`，库存与版本全程不变 | 真实下单生成两明细待支付单（总额 `83.00`，A `10:v8`、B `7:v4`，车空）。模拟失败返回 `303`，独立自动提交连接比对 `sales_order` 整行（含 `updated_at`、支付三字段全 `NULL`）、明细、商品与购物车与提交前逐字段相等，跟随 `303` 显示失败提示与支付/取消入口，串行刷新后提示清空。随后模拟成功写入 `PAID`/`MOCK`/`MOCK-06b413153d854bcca534909c5157c965`/`2026-11-27 17:56:39`（`paid_at == updated_at`），详情显示待发货/已模拟支付/凭证/时间且隐藏支付与取消入口。时钟推进 5 秒后重复成功返回 `303`，跟随详情显示已处理提示与原凭证时间，独立连接核对四表全字段与首次支付后完全一致，库存保持 `10:v8`、`7:v4`。 |
+| 金额与成交明细快照（AC-19） | 下单后商品涨价、改名、换封面、下架、售罄后仍按原 `total_amount` 展示并完成模拟支付，额外价格、`userId` 与 `paymentNo` 字段无效 | 下单后将 A 涨价至 `99.90` 并下架为 `DRAFT`、B 涨价至 `45.00` 且售罄（库存 `0`）。`GET /orders/payment` 返回 `200` 仅展示 `¥83.00`；提交 `SUCCESS` 并夹带 `totalAmount=0.01&amount=0.01&price=0.01&unitPrice=0.01&userId=<他人ID>&paymentNo=CLIENT-FORGED-AC19` 成功转 `PAID`；独立连接核对 `sales_order.user_id` 仍为本人、`payment_no` 为服务端生成的 `MOCK-<32hex>`（不含伪造值）、`total_amount = 83.00`、两条 `sales_order_item` 全字段快照与改价后 `product` 均未变化，详情仍展示原商品名、封面、单价小计与 `¥83.00`。 |
+| 等价编码路径 `/orders/%70ayment` 与空动作服务边界 | 嵌入式 Tomcat 匿名 GET/POST 编码路径按规范路由回跳与清理旧目标；直调 `submit(..., null)` 拒绝且零写库 | 匿名 `GET /orders/%70ayment?id=000<id>&amount=0.01` 登录后 `302 /orders/payment?id=<id>`；预存旧回跳后匿名带有效 CSRF 提交 `POST /orders/%70ayment`，登录后清旧目标回 `/main`；直调 `payment.submit(userId, id, null)` 抛 `IllegalArgumentException`，凭证生成调用次数为 `0`，独立连接核对订单整行与四表不变。 |
 | 时钟同秒与回拨 `-10s` | `paid_at` 与 `updated_at` 截断整秒且不早于 `created_at` | `0s` 与 `-10s` 两次测试均 `303`，独立核对 `paid_at == updated_at == created_at`（纳秒为 0），库存保持 `10:v8`、`7:v4`。 |
 | 写后异常回滚 | `markPendingOrderPaid` 返回影响 1 行后抛异常时整笔回滚 | 测试线程 `arm(OrderMapper.class, "markPendingOrderPaid", 1)` 并直调 Spring 代理 `OrderPaymentService.submit`，捕获 `InjectedWriteFailure` 后，预借独立自动提交连接核对 `sales_order` 整行（含 `updated_at`、`PENDING_PAYMENT`、支付三字段全 `NULL`）、明细、库存版本与购物车均与提交前完全一致。 |
 | `uk_order_payment_no` 唯一键冲突回滚 | 经真实 HTTP 触发唯一键冲突时返回 `500`、带 `/orders` 且整笔回滚 | 通过线程安全测试 `PaymentNumberGenerator` 返回已有已支付订单占用的凭证，真实 HTTP `POST /orders/payment` 返回 `500`（含 `/orders` 链接，不含凭证值、`uk_order_payment_no` 或「支付成功」），独立连接核对操作前后四表整行快照完全一致。 |
 
 ## 阶段 1 · 偏差、修正与未验证项
 
-- **AI 编写测试时的偏差与复验**：首版 `OrderPaymentMvcTest` 在同一测试方法内对 `orders.lockOwnedOrder` 先配置 `thenThrow(...)` 后又直接调用 `when(orders.lockOwnedOrder(...)).thenReturn(...)`，导致 Mockito 二次打桩时直接触发旧异常（1 项 Error）。修正为 `doReturn(...).when(orders).lockOwnedOrder(...)` 后复跑，全量 153 项非实库测试 0 失败、0 错误通过。
+- **AI 编写测试时的偏差与复验**：首版 `OrderPaymentMvcTest` 在同一测试方法内对 `orders.lockOwnedOrder` 先配置 `thenThrow(...)` 后又直接调用 `when(orders.lockOwnedOrder(...)).thenReturn(...)`，导致 Mockito 二次打桩时直接触发旧异常（1 项 Error）。修正为 `doReturn(...).when(orders).lockOwnedOrder(...)` 后复跑通过。
+- **阶段 1 审查发现的 3 项偏差与复验**：
+  1. **等价编码路径不一致**：`LoginReturnTargets`、`CustomerNavigationAdvice` 与 `OrderErrorHandler` 原先用未解码原始 URI 比对 `/orders/payment`，导致 `/orders/%70ayment` 回跳、徽标跳过与 500 错误页落错分支。已改为 `LoginReturnTargets` 复用 `ProtectedCustomerRoute.matcher()`（`PathPatternRequestMatcher`）匹配规范路径，`CustomerNavigationAdvice` 与 `OrderErrorHandler` 优先读取 `HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`。已通过 `OrderPaymentMvcTest`（4 条编码回归）与嵌入式 Tomcat 真实 HTTP 实库复验。
+  2. **服务层未显式拦截 `null` 动作**：`OrderPaymentService.submit` 原先在 `PENDING_PAYMENT` 分支仅判断 `FAILURE` 后直接进入成功更新。已在入口首行拦截 `outcome == null` 并用 `switch (outcome)` 限定仅显式 `SUCCESS` 写库，补齐 MVC 与实库零写库断言。
+  3. **AC-19 实库请求遗漏 `userId` 与 `paymentNo` 篡改字段**：已在 `paymentUsesOrderSnapshotAmountEvenAfterPriceIncreaseAndOffShelf` 补齐 `userId` 与 `paymentNo` 篡改参数并核对归属与服务端生成凭证。
 - **阶段 1 暂未验证项（留待阶段 2）**：
   1. 隔离 MySQL 并发支付与取消的两种获胜顺序（支付先提交 vs 取消先提交，含 `performance_schema` 双等待与 `INNODB_TRX.TRX_SCHEDULE_WEIGHT` 观测）；
   2. 隔离 MySQL 并发重复模拟成功（双独立会话同争 `sales_order.PRIMARY`、凭证生成/更新次数与首笔保留验证）；

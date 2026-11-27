@@ -943,6 +943,7 @@ class ClientOrderMySqlTest {
     @Test
     void paymentUsesOrderSnapshotAmountEvenAfterPriceIncreaseAndOffShelf() throws Exception {
         var fixture = createCheckoutCart();
+        Account other = createAccount("payment-tamper-" + fixture.key(), "另一位客户");
         try (var client = newClient(); var observer = dataSource.getConnection()) {
             observer.setAutoCommit(true);
             var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
@@ -967,10 +968,16 @@ class ClientOrderMySqlTest {
 
             var paidAt = createdAt(orderBefore).plusSeconds(1);
             fixtureClock.freezeAt(paidAt);
+            String forgedPaymentNo = "CLIENT-FORGED-AC19";
             String redirect = assertPaymentRedirect(post(client, "/orders/payment",
-                    paymentForm(paymentPage, id, "SUCCESS") + "&totalAmount=0.01&amount=0.01&price=0.01&unitPrice=0.01"), id);
+                    paymentForm(paymentPage, id, "SUCCESS")
+                            + "&totalAmount=0.01&amount=0.01&price=0.01&unitPrice=0.01"
+                            + "&userId=" + other.id() + "&paymentNo=" + encode(forgedPaymentNo)), id);
             var paidRow = orderRow(id, reader);
             String paymentNo = assertInstanceOf(String.class, paidRow.get("payment_no"));
+            assertEquals(fixture.user().id(), paidRow.get("user_id"));
+            assertFalse(forgedPaymentNo.equals(paymentNo));
+            assertTrue(paymentNo.matches("MOCK-[0-9a-f]{32}"));
             assertPaidRow(orderBefore, paymentNo, paidAt, paidRow);
             assertEquals(new BigDecimal("83.00"), paidRow.get("total_amount"));
             assertEquals(itemsBefore, reader.queryForList("SELECT * FROM sales_order_item WHERE order_id = ? ORDER BY id", id));
@@ -982,11 +989,59 @@ class ClientOrderMySqlTest {
             var detail = get(client, redirect);
             assertEquals(200, detail.statusCode());
             for (String expected : List.of("待发货", "已模拟支付", "示例用品 &lt;甲&gt;", "/" + SNAPSHOT_COVER,
-                    "¥32.50", "¥65.00", "¥18.00", "¥83.00")) {
+                    "¥32.50", "¥65.00", "¥18.00", "¥83.00", paymentNo)) {
                 includes(detail, expected);
             }
+            assertFalse(detail.body().contains(forgedPaymentNo));
             assertFalse(detail.body().contains("涨价并下架商品") || detail.body().contains("99.90") || detail.body().contains("45.00"));
-            System.out.println("MySQL mock payment snapshot: price increase, off-shelf and sold-out left total 83.00 and both sales_order_item snapshots unchanged.");
+            System.out.println("MySQL mock payment snapshot: price increase, off-shelf, sold-out and forged totalAmount/userId/paymentNo left owner, server receipt, total 83.00 and both sales_order_item snapshots intact.");
+        }
+    }
+
+    @Test
+    void encodedPaymentPathBehavesIdenticallyOnRealTomcatAndNullOutcomeNeverWrites() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var ownerClient = newClient(); var getGuest = newClient(); var postGuest = newClient();
+             var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(ownerClient, fixture.user());
+            long id = placeOrder(ownerClient);
+            var before = snapshot(fixture.category(), reader);
+            var orderBefore = orderRow(id, reader);
+
+            // 1. 真实 Tomcat 匿名访问 /orders/%70ayment?id=000<id>&amount=0.01，登录后回到规范支付页
+            var encodedGetRedirect = get(getGuest, "/orders/%70ayment?id=000" + id + "&amount=0.01");
+            assertEquals(302, encodedGetRedirect.statusCode());
+            assertEquals("/login", encodedGetRedirect.headers().firstValue("Location").orElseThrow());
+            var loginFormA = get(getGuest, "/login");
+            var signedInA = post(getGuest, "/login", "username=" + encode(fixture.user().username())
+                    + "&password=" + encode(fixture.user().password()) + "&_csrf=" + encode(field(loginFormA, CSRF)));
+            assertEquals(302, signedInA.statusCode());
+            assertEquals(orderPaymentPath(id), signedInA.headers().firstValue("Location").orElseThrow());
+
+            // 2. 真实 Tomcat 先记旧支付页，再带有效 CSRF 匿名 POST /orders/%70ayment，登录后清旧目标落到 /main
+            var savedOldTarget = get(postGuest, orderPaymentPath(id));
+            assertEquals(302, savedOldTarget.statusCode());
+            assertEquals("/login", savedOldTarget.headers().firstValue("Location").orElseThrow());
+            var loginFormB = get(postGuest, "/login");
+            String guestCsrf = field(loginFormB, CSRF);
+            var encodedPostRedirect = post(postGuest, "/orders/%70ayment",
+                    "_csrf=" + encode(guestCsrf) + "&orderId=" + id + "&outcome=SUCCESS");
+            assertEquals(302, encodedPostRedirect.statusCode());
+            assertEquals("/login", encodedPostRedirect.headers().firstValue("Location").orElseThrow());
+            var loginFormB2 = get(postGuest, "/login");
+            var signedInB = post(postGuest, "/login", "username=" + encode(fixture.user().username())
+                    + "&password=" + encode(fixture.user().password()) + "&_csrf=" + encode(field(loginFormB2, CSRF)));
+            assertEquals(302, signedInB.statusCode());
+            assertEquals("/main", signedInB.headers().firstValue("Location").orElseThrow());
+
+            // 3. 服务边界拒绝 null 动作，不生成凭证、不写库
+            assertThrows(IllegalArgumentException.class, () -> payment.submit(fixture.user().id(), id, null));
+            assertEquals(0, fixturePaymentNumbers.callCount());
+            assertEquals(before, snapshot(fixture.category(), reader));
+            assertEquals(orderBefore, orderRow(id, reader));
+            System.out.println("MySQL encoded payment route & null outcome: Tomcat normalized /orders/%70ayment GET/POST return targets and service rejected null outcome without writes.");
         }
     }
 
