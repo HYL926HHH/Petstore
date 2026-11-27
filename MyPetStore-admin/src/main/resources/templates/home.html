@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MyPetStore 管理端</title>
-    <link rel="stylesheet" th:href="@{/css/admin.css(v=ship)}">
+    <link rel="stylesheet" th:href="@{/css/admin.css(v=stock)}">
 </head>
 <body class="console">
 <aside class="side">
@@ -254,7 +254,58 @@
         </script>
     </section>
 
-    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue' and active != 'category' and active != 'product' and active != 'order'}">
+    <section th:if="${active == 'stock'}">
+        <p class="toast" th:if="${stockError}" th:text="${stockError}">请填写补货数量</p>
+        <p class="toast" th:if="${stockNotice}" th:text="${stockNotice}">库存已补上</p>
+        <p class="note" th:if="${stockBoard == null or !stockBoard.available}">暂时读不到库存。</p>
+        <div th:if="${stockBoard != null and stockBoard.available}">
+            <p class="note">补货加在当前库存上，买家端会看到新的数量。库存少的排在前面，当前有 <span th:text="${stockBoard.empty}">0</span> 件库存为 0。</p>
+            <article class="panel-block">
+                <p class="empty" th:if="${stockBoard.items.isEmpty()}">当前没有商品。</p>
+                <table class="orders" th:if="${!stockBoard.items.isEmpty()}">
+                    <thead>
+                    <tr>
+                        <th>商品</th>
+                        <th>分类</th>
+                        <th>状态</th>
+                        <th>当前库存</th>
+                        <th>补货</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item : ${stockBoard.items}">
+                        <td>
+                            <strong th:text="${item.name}">商品</strong>
+                            <small th:text="${item.sku}">SKU</small>
+                        </td>
+                        <td th:text="${item.categoryName}">分类</td>
+                        <td th:text="${item.statusLabel}">在售</td>
+                        <td>
+                            <span class="ship-status" th:classappend="${item.stock == 0} ? 'wait' : 'done'" th:text="${item.stock}">0</span>
+                        </td>
+                        <td>
+                            <form class="stock-form" method="post" th:action="@{/manage/stock}">
+                                <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+                                <input type="hidden" name="productId" th:value="${item.id}">
+                                <input type="hidden" name="version" th:value="${item.version}">
+                                <input class="stock-qty" name="quantity" type="text" inputmode="numeric" maxlength="3" placeholder="数量" aria-label="补货数量">
+                                <button class="ship-button" type="submit">补货</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </article>
+        </div>
+        <script th:if="${stockError != null or stockNotice != null}">
+            var stockToast = document.querySelector(".toast");
+            if (stockToast) {
+                window.setTimeout(function () { stockToast.remove(); }, 2600);
+            }
+        </script>
+    </section>
+
+    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue' and active != 'category' and active != 'product' and active != 'order' and active != 'stock'}">
         <p class="note" th:text="${sectionTitle} + ' 还没开始做。现有商品、分类和订单先在经营概览里查看。'">还没开始做。</p>
     </section>
 

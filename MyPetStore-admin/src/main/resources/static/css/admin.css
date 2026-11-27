@@ -416,8 +416,26 @@ body.console {
     background: rgba(231, 243, 138, 0.85);
 }
 
-.ship-form {
+.ship-form,
+.stock-form {
     margin: 0;
+}
+
+.stock-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.stock-qty {
+    width: 72px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    color: #4a4450;
+    font: inherit;
 }
 
 .ship-button {

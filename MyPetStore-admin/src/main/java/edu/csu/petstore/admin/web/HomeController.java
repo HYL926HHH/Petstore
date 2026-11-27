@@ -4,6 +4,7 @@ import edu.csu.petstore.admin.category.CategoryBoardService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
 import edu.csu.petstore.admin.order.OrderAdminService;
 import edu.csu.petstore.admin.product.ProductAdminService;
+import edu.csu.petstore.admin.stock.StockAdminService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,15 +27,18 @@ public class HomeController {
     private final CategoryBoardService categoryBoardService;
     private final ProductAdminService productAdminService;
     private final OrderAdminService orderAdminService;
+    private final StockAdminService stockAdminService;
 
     public HomeController(DashboardService dashboardService,
                           CategoryBoardService categoryBoardService,
                           ProductAdminService productAdminService,
-                          OrderAdminService orderAdminService) {
+                          OrderAdminService orderAdminService,
+                          StockAdminService stockAdminService) {
         this.dashboardService = dashboardService;
         this.categoryBoardService = categoryBoardService;
         this.productAdminService = productAdminService;
         this.orderAdminService = orderAdminService;
+        this.stockAdminService = stockAdminService;
     }
 
     @GetMapping("/")
@@ -62,6 +66,12 @@ public class HomeController {
             model.addAttribute("shipments", orderAdminService.load());
             model.addAttribute("sectionTitle", "订单发货");
             model.addAttribute("active", "order");
+            return "home";
+        }
+        if ("stock".equals(code)) {
+            model.addAttribute("stockBoard", stockAdminService.load());
+            model.addAttribute("sectionTitle", "库存补货");
+            model.addAttribute("active", "stock");
             return "home";
         }
         if ("revenue".equals(code)) {
