@@ -78,9 +78,7 @@ final class CustomerAccessFilter extends OncePerRequestFilter {
                 responses.handle(request, response, new AccessDeniedException("Insufficient authority"));
                 return;
             }
-            if (navigation) {
-                request.setAttribute(DISPLAY_NAME, displayName.get());
-            }
+            request.setAttribute(DISPLAY_NAME, displayName.get());
         }
         chain.doFilter(request, response);
     }

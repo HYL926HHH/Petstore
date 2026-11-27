@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 结算确认</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body class="checkout-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('cart', '', null)}"></header>
+    <main class="cart-main">
+        <a class="checkout-back" th:href="@{/cart}">返回购物车</a>
+        <h1>结算确认</h1>
+        <p class="checkout-notice" role="alert" th:if="${checkoutNotice != null}" th:text="${checkoutNotice}">请重新确认。</p>
+        <div class="cart-layout" th:classappend="${checkout.lines().isEmpty() and shipping == null} ? 'checkout-empty'">
+            <div class="checkout-content" th:if="${!checkout.lines().isEmpty() or shipping != null}">
+                <section class="cart-items" aria-labelledby="checkout-items-title" th:unless="${checkout.lines().isEmpty()}">
+                    <h2 id="checkout-items-title">确认商品</h2>
+                    <div class="cart-table-wrap" role="region" aria-label="结算商品列表" tabindex="0">
+                        <table class="cart-table checkout-table">
+                            <thead>
+                            <tr><th scope="col">商品</th><th scope="col">单价</th><th scope="col">数量</th><th scope="col">小计</th></tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="line : ${checkout.lines()}" th:attr="data-checkout-item=${line.itemId()}">
+                                <td>
+                                    <div class="cart-product">
+                                        <img th:src="@{${line.imagePath()}}" alt=""
+                                             th:classappend="${line.imagePath() == '/images/logo.png'} ? 'is-placeholder'" />
+                                        <div>
+                                            <span class="checkout-product-name" th:text="${line.name()}">商品名称</span>
+                                            <p class="cart-unavailable" th:if="${line.problem() != null}"
+                                               th:text="${line.problem()}">无法结算</p>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td th:text="${'¥' + #numbers.formatDecimal(line.unitPrice(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                                <td th:text="${line.quantity()}">0</td>
+                                <td data-checkout-subtotal="true"
+                                    th:text="${'¥' + #numbers.formatDecimal(line.subtotal(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                <section class="cart-items" th:if="${confirmationId != null or shipping != null}" aria-labelledby="checkout-shipping-title">
+                    <h2 id="checkout-shipping-title">收货信息</h2>
+                    <form id="order-create-form" th:if="${confirmationId != null}" th:action="@{/orders/create}" method="post">
+                        <input type="hidden" name="confirmationId" th:value="${confirmationId}" />
+                        <fieldset th:replace="~{order/shipping :: fields(${shipping}, true)}"></fieldset>
+                        <button class="home-primary checkout-submit" type="submit">提交订单</button>
+                    </form>
+                    <th:block th:if="${confirmationId == null}">
+                        <fieldset th:replace="~{order/shipping :: fields(${shipping}, false)}"></fieldset>
+                    </th:block>
+                </section>
+            </div>
+            <aside class="cart-summary" aria-labelledby="checkout-summary-title">
+                <h2 id="checkout-summary-title">金额摘要</h2>
+                <dl>
+                    <div><dt>商品数量</dt><dd th:text="|${checkout.totalQuantity()} 件|">0 件</dd></div>
+                    <div class="cart-payable">
+                        <dt th:text="${checkout.hasUnavailableLines() ? '全部商品小计（含不可结算条目）' :
+                                       (confirmationId != null ? '订单总额' : '商品合计')}">订单总额</dt>
+                        <dd data-checkout-total="true"
+                            th:text="${'¥' + #numbers.formatDecimal(checkout.total(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd>
+                    </div>
+                </dl>
+                <p class="cart-unavailable" th:if="${checkout.problem() != null}" th:text="${checkout.problem()}">无法结算</p>
+            </aside>
+        </div>
+    </main>
+</div>
+</body>
+</html>

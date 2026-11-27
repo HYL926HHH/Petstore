@@ -10,8 +10,8 @@
         <nav class="top-actions" aria-label="主导航">
             <a th:href="@{/main}" th:attr="aria-current=${active == 'main' ? 'page' : null}">首页</a>
             <a th:href="@{/category}" th:attr="aria-current=${active == 'category' ? 'page' : null}">选购</a>
-            <span class="pending">订单<small>尚未开放</small></span>
-            <span class="pending">我的<small>尚未开放</small></span>
+            <a th:href="@{/orders}" th:attr="aria-current=${active == 'orders' ? 'page' : null}">订单</a>
+            <a th:href="@{/orders}">我的</a>
             <a class="cart-link" th:href="@{/cart}" th:attr="aria-current=${active == 'cart' ? 'page' : null}">
                 购物车 <b data-cart-count="true" th:text="${cartQuantity}">0</b>
             </a>
