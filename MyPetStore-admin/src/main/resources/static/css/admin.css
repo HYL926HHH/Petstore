@@ -427,6 +427,20 @@ body.console {
     gap: 8px;
 }
 
+.profile-card {
+    max-width: 480px;
+}
+
+.user-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.user-status {
+    margin-top: 12px;
+}
+
 .stock-qty {
     width: 72px;
     height: 36px;

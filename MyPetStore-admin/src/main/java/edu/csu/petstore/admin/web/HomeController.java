@@ -1,10 +1,15 @@
 package edu.csu.petstore.admin.web;
 
+import edu.csu.petstore.admin.account.AdminCenterService;
+import edu.csu.petstore.admin.account.AdminPrincipal;
 import edu.csu.petstore.admin.category.CategoryBoardService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
 import edu.csu.petstore.admin.order.OrderAdminService;
 import edu.csu.petstore.admin.product.ProductAdminService;
 import edu.csu.petstore.admin.stock.StockAdminService;
+import edu.csu.petstore.admin.user.UserAdminService;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,17 +33,23 @@ public class HomeController {
     private final ProductAdminService productAdminService;
     private final OrderAdminService orderAdminService;
     private final StockAdminService stockAdminService;
+    private final UserAdminService userAdminService;
+    private final AdminCenterService adminCenterService;
 
     public HomeController(DashboardService dashboardService,
                           CategoryBoardService categoryBoardService,
                           ProductAdminService productAdminService,
                           OrderAdminService orderAdminService,
-                          StockAdminService stockAdminService) {
+                          StockAdminService stockAdminService,
+                          UserAdminService userAdminService,
+                          AdminCenterService adminCenterService) {
         this.dashboardService = dashboardService;
         this.categoryBoardService = categoryBoardService;
         this.productAdminService = productAdminService;
         this.orderAdminService = orderAdminService;
         this.stockAdminService = stockAdminService;
+        this.userAdminService = userAdminService;
+        this.adminCenterService = adminCenterService;
     }
 
     @GetMapping("/")
@@ -74,6 +85,19 @@ public class HomeController {
             model.addAttribute("active", "stock");
             return "home";
         }
+        if ("user".equals(code)) {
+            model.addAttribute("accounts", userAdminService.load());
+            model.addAttribute("sectionTitle", "用户账号");
+            model.addAttribute("active", "user");
+            return "home";
+        }
+        if ("profile".equals(code)) {
+            AdminPrincipal principal = currentAdmin();
+            model.addAttribute("profile", principal == null ? null : adminCenterService.load(principal.id()));
+            model.addAttribute("sectionTitle", "管理员个人中心");
+            model.addAttribute("active", "profile");
+            return "home";
+        }
         if ("revenue".equals(code)) {
             model.addAttribute("revenue", dashboardService.revenue());
             model.addAttribute("sectionTitle", "营收统计");
@@ -87,5 +111,13 @@ public class HomeController {
         model.addAttribute("sectionTitle", title);
         model.addAttribute("active", code);
         return "home";
+    }
+
+    private static AdminPrincipal currentAdmin() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AdminPrincipal principal) {
+            return principal;
+        }
+        return null;
     }
 }
