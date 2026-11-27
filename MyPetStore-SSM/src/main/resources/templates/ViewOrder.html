@@ -12,6 +12,7 @@
     <main class="cart-main order-main" th:with="order=${details.order()},timeFormat='yyyy-MM-dd HH:mm:ss'">
         <a class="checkout-back" th:href="@{/orders}">返回我的订单</a>
         <h1>订单详情</h1>
+        <p class="checkout-notice" role="status" th:if="${paymentNotice != null}" th:text="${paymentNotice}">模拟支付提示</p>
         <div class="cart-layout">
             <div class="checkout-content">
                 <section class="cart-items" aria-labelledby="order-items-title">
@@ -65,7 +66,9 @@
                         <dd th:text="${'¥' + #numbers.formatDecimal(order.totalAmount(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd>
                     </div>
                 </dl>
-                <p class="cart-checkout-status" th:if="${order.status().name() == 'PENDING_PAYMENT'}">模拟支付尚未开放</p>
+                <a class="home-primary cart-checkout-link"
+                   th:if="${order.status().name() == 'PENDING_PAYMENT'}"
+                   th:href="@{/orders/payment(id=${order.id()})}">去模拟支付</a>
                 <details class="order-cancellation" th:if="${order.status().name() == 'PENDING_PAYMENT'}">
                     <summary>取消订单</summary>
                     <p id="cancel-order-note">取消会关闭订单并返还库存。</p>

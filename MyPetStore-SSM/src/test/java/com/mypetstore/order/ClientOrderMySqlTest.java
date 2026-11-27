@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
 @EnabledIfEnvironmentVariable(named = "PETSTORE_ORDER_REAL_DB", matches = "true")
-@Import({OrderFaultConfiguration.class, OrderTestClockConfiguration.class})
+@Import({OrderFaultConfiguration.class, OrderTestClockConfiguration.class, OrderTestPaymentNumberConfiguration.class})
 class ClientOrderMySqlTest {
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
     private static final Pattern CONFIRMATION = Pattern.compile("name=\"confirmationId\" value=\"([^\"]+)\"");
@@ -78,7 +79,13 @@ class ClientOrderMySqlTest {
     private OrderCancellationService cancellation;
 
     @Autowired
+    private OrderPaymentService payment;
+
+    @Autowired
     private OrderTestClockConfiguration.FixtureClock fixtureClock;
+
+    @Autowired
+    private OrderTestPaymentNumberConfiguration.FixturePaymentNumberGenerator fixturePaymentNumbers;
 
     @Autowired
     private OrderFaultConfiguration.AfterWriteFault writeFault;
@@ -102,6 +109,7 @@ class ClientOrderMySqlTest {
     @AfterEach
     void restoreSystemClock() {
         fixtureClock.reset();
+        fixturePaymentNumbers.reset();
     }
 
     @Test
@@ -297,7 +305,9 @@ class ClientOrderMySqlTest {
 
             var owned = get(buyer, detailPath);
             assertEquals(200, owned.statusCode());
-            includes(owned, "模拟支付尚未开放");
+            includes(owned, "href=\"/orders/payment?id=" + orderId + "\"");
+            includes(owned, "去模拟支付");
+            assertFalse(owned.body().contains("模拟支付尚未开放"));
             includes(owned, "验收&lt;收货人&gt;");
             includes(owned, "示例用品 &lt;甲&gt;");
             includes(owned, "/" + SNAPSHOT_COVER);
@@ -854,13 +864,226 @@ class ClientOrderMySqlTest {
         System.out.println("MySQL cancellation concurrency: 2 distinct transactions and threads waited on the same sales_order PK, 303/303, stock/version 12:9 and 8:5, first timestamp persisted.");
     }
 
+    @Test
+    void paymentFailureThenSuccessThenRepeatedSuccessPreservesFirstReceiptAndStock() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            var orderBefore = orderRow(id, reader);
+            String orderNo = (String) orderBefore.get("order_no");
+
+            var paymentPage = get(client, orderPaymentPath(id));
+            assertEquals(200, paymentPage.statusCode());
+            includes(paymentPage, orderNo);
+            includes(paymentPage, "¥83.00");
+            includes(paymentPage, "教学模拟支付，不涉及真实资金");
+            includes(paymentPage, "模拟支付成功");
+            includes(paymentPage, "模拟支付失败");
+            assertFalse(paymentPage.body().contains("name=\"totalAmount\"") || paymentPage.body().contains("name=\"amount\""));
+
+            var beforeFailure = snapshot(fixture.category(), reader);
+            String failRedirect = assertPaymentRedirect(post(client, "/orders/payment",
+                    paymentForm(paymentPage, id, "FAILURE") + "&totalAmount=0.01&amount=0.01&paymentNo=FAKE&status=PAID"), id);
+            assertEquals(beforeFailure, snapshot(fixture.category(), reader));
+            assertEquals(orderBefore, orderRow(id, reader));
+            var afterFailureDetail = get(client, failRedirect);
+            assertEquals(200, afterFailureDetail.statusCode());
+            includes(afterFailureDetail, "模拟支付失败，订单仍为待支付，可重新支付或取消。");
+            includes(afterFailureDetail, "href=\"/orders/payment?id=" + id + "\"");
+            includes(afterFailureDetail, "<summary>取消订单</summary>");
+            var refreshedAfterFailure = get(client, failRedirect);
+            assertEquals(200, refreshedAfterFailure.statusCode());
+            assertFalse(refreshedAfterFailure.body().contains("模拟支付失败"));
+
+            var firstPaidAt = createdAt(orderBefore).plusSeconds(2);
+            fixtureClock.freezeAt(firstPaidAt.plusNanos(850_000_000));
+            var retryPage = get(client, orderPaymentPath(id));
+            String successForm = paymentForm(retryPage, id, "SUCCESS");
+            String firstRedirect = assertPaymentRedirect(post(client, "/orders/payment",
+                    successForm + "&totalAmount=0.01&paymentNo=CLIENT-FORGED&paymentMethod=ALIPAY"), id);
+            var paidRow = orderRow(id, reader);
+            String paymentNo = assertInstanceOf(String.class, paidRow.get("payment_no"));
+            assertTrue(paymentNo.matches("MOCK-[0-9a-f]{32}"));
+            assertPaidRow(orderBefore, paymentNo, firstPaidAt, paidRow);
+            assertStock(fixture, "10:8", "7:4");
+            var afterFirstPaid = snapshot(fixture.category(), reader);
+            assertEquals(beforeFailure.cartItems(), afterFirstPaid.cartItems());
+            assertEquals(beforeFailure.orderItems(), afterFirstPaid.orderItems());
+            assertEquals(beforeFailure.products(), afterFirstPaid.products());
+
+            var paidDetail = get(client, firstRedirect);
+            assertEquals(200, paidDetail.statusCode());
+            String formattedPaidAt = firstPaidAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            for (String expected : List.of("模拟支付成功，订单已转为待发货。", "待发货", "已模拟支付",
+                    "教学模拟支付", paymentNo, formattedPaidAt, "¥83.00")) {
+                includes(paidDetail, expected);
+            }
+            assertFalse(paidDetail.body().contains("/orders/payment"));
+            assertFalse(paidDetail.body().contains("action=\"/orders/cancel\""));
+            assertEquals(List.of(id), listedIds(get(client, "/orders?status=PAID")));
+
+            fixtureClock.freezeAt(firstPaidAt.plusSeconds(5));
+            String repeatRedirect = assertPaymentRedirect(post(client, "/orders/payment", successForm), id);
+            assertFalse(firstRedirect.equals(repeatRedirect));
+            assertEquals(afterFirstPaid, snapshot(fixture.category(), reader));
+            assertEquals(paidRow, orderRow(id, reader));
+            var repeatDetail = get(client, repeatRedirect);
+            assertEquals(200, repeatDetail.statusCode());
+            for (String expected : List.of("支付已处理，已保留首次支付凭证与时间。", paymentNo, formattedPaidAt)) {
+                includes(repeatDetail, expected);
+            }
+            System.out.printf("MySQL mock payment lifecycle: failure left row unchanged, success persisted %s at %s, repeat +5s preserved receipt/paid_at/updated_at and stocks 10:8, 7:4.%n",
+                    paymentNo, formattedPaidAt);
+        }
+    }
+
+    @Test
+    void paymentUsesOrderSnapshotAmountEvenAfterPriceIncreaseAndOffShelf() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+
+            assertEquals(1, database.update("""
+                    UPDATE product SET name = '涨价并下架商品', price = 99.90, cover_image = 'images/logo.png',
+                    status = 'DRAFT', version = version + 1 WHERE id = ?
+                    """, fixture.productA()));
+            assertEquals(1, database.update("""
+                    UPDATE product SET price = 45.00, stock = 0, version = version + 1 WHERE id = ?
+                    """, fixture.productB()));
+            var before = snapshot(fixture.category(), reader);
+            var orderBefore = orderRow(id, reader);
+            var itemsBefore = reader.queryForList("SELECT * FROM sales_order_item WHERE order_id = ? ORDER BY id", id);
+
+            var paymentPage = get(client, orderPaymentPath(id));
+            assertEquals(200, paymentPage.statusCode());
+            includes(paymentPage, "¥83.00");
+            assertFalse(paymentPage.body().contains("99.90") || paymentPage.body().contains("45.00"));
+
+            var paidAt = createdAt(orderBefore).plusSeconds(1);
+            fixtureClock.freezeAt(paidAt);
+            String redirect = assertPaymentRedirect(post(client, "/orders/payment",
+                    paymentForm(paymentPage, id, "SUCCESS") + "&totalAmount=0.01&amount=0.01&price=0.01&unitPrice=0.01"), id);
+            var paidRow = orderRow(id, reader);
+            String paymentNo = assertInstanceOf(String.class, paidRow.get("payment_no"));
+            assertPaidRow(orderBefore, paymentNo, paidAt, paidRow);
+            assertEquals(new BigDecimal("83.00"), paidRow.get("total_amount"));
+            assertEquals(itemsBefore, reader.queryForList("SELECT * FROM sales_order_item WHERE order_id = ? ORDER BY id", id));
+            var after = snapshot(fixture.category(), reader);
+            assertEquals(before.products(), after.products());
+            assertEquals(before.cartItems(), after.cartItems());
+            assertEquals(before.orderItems(), after.orderItems());
+
+            var detail = get(client, redirect);
+            assertEquals(200, detail.statusCode());
+            for (String expected : List.of("待发货", "已模拟支付", "示例用品 &lt;甲&gt;", "/" + SNAPSHOT_COVER,
+                    "¥32.50", "¥65.00", "¥18.00", "¥83.00")) {
+                includes(detail, expected);
+            }
+            assertFalse(detail.body().contains("涨价并下架商品") || detail.body().contains("99.90") || detail.body().contains("45.00"));
+            System.out.println("MySQL mock payment snapshot: price increase, off-shelf and sold-out left total 83.00 and both sales_order_item snapshots unchanged.");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -10})
+    void paymentTimeUsesShanghaiSecondPrecisionAndNeverPrecedesCreation(int secondsFromCreation) throws Exception {
+        var fixture = createCheckoutCart();
+        fixtureClock.freezeAt(LocalDateTime.of(2026, 11, 27, 9, 21, 32, 950_000_000));
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            var before = orderRow(id);
+            var created = LocalDateTime.of(2026, 11, 27, 9, 21, 32);
+            assertEquals(created, createdAt(before));
+            fixtureClock.freezeAt(created.plusSeconds(secondsFromCreation).plusNanos(990_000_000));
+            var paymentPage = get(client, orderPaymentPath(id));
+            assertPaymentRedirect(post(client, "/orders/payment", paymentForm(paymentPage, id, "SUCCESS")), id);
+            var actual = orderRow(id);
+            String paymentNo = assertInstanceOf(String.class, actual.get("payment_no"));
+            assertPaidRow(before, paymentNo, created, actual);
+            assertStock(fixture, "10:8", "7:4");
+        }
+        System.out.printf("MySQL payment time: clock offset from creation %d seconds, paid_at and updated_at equal the created second.%n",
+                secondsFromCreation);
+    }
+
+    @Test
+    void paymentRollsBackWhenWriteFaultOccursAfterUpdate() throws Exception {
+        var fixture = createCheckoutCart();
+        long id = creation.create(fixture.user().id(), checkout.prepare(fixture.user().id()).confirmation(),
+                new ShippingInput("支付回滚验收", "010-1234", "测试地址"));
+        try (var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            var before = snapshot(fixture.category(), reader);
+            var orderBefore = orderRow(id, reader);
+            assertEquals("PENDING_PAYMENT", orderBefore.get("status"));
+            assertNull(orderBefore.get("payment_method"));
+            assertNull(orderBefore.get("payment_no"));
+            assertNull(orderBefore.get("paid_at"));
+
+            writeFault.arm(OrderMapper.class, "markPendingOrderPaid", 1);
+            try {
+                var failure = assertThrows(RuntimeException.class,
+                        () -> payment.submit(fixture.user().id(), id, PaymentOutcome.SUCCESS));
+                assertInstanceOf(OrderFaultConfiguration.InjectedWriteFailure.class,
+                        NestedExceptionUtils.getMostSpecificCause(failure));
+            } finally {
+                writeFault.clear();
+            }
+            assertEquals(before, snapshot(fixture.category(), reader));
+            assertEquals(orderBefore, orderRow(id, reader));
+        }
+        System.out.println("MySQL payment rollback: markPendingOrderPaid executed before injected failure. Independent SELECTs saw unchanged order row (including updated_at), items, stock/version and cart.");
+    }
+
+    @Test
+    void duplicatePaymentNumberConflictReturns500AndRollsBackAllRows() throws Exception {
+        var fixture = createCheckoutCart();
+        String duplicateOrderNo = "DUP-" + fixture.key();
+        historyOrder(fixture.user(), fixture.productA(), duplicateOrderNo, OrderStatus.PAID,
+                LocalDateTime.of(2026, 10, 1, 9, 0));
+        String existingPaymentNo = "MOCK-" + duplicateOrderNo;
+
+        try (var client = newClient(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            var paymentPage = get(client, orderPaymentPath(id));
+            var before = snapshot(fixture.category(), reader);
+            var orderBefore = orderRow(id, reader);
+
+            fixturePaymentNumbers.useSequence(existingPaymentNo);
+            var response = post(client, "/orders/payment", paymentForm(paymentPage, id, "SUCCESS"));
+            assertEquals(500, response.statusCode());
+            includes(response, "href=\"/orders\"");
+            assertFalse(response.body().contains(existingPaymentNo));
+            assertFalse(response.body().contains("uk_order_payment_no"));
+            assertFalse(response.body().contains("支付成功"));
+            assertEquals(before, snapshot(fixture.category(), reader));
+            assertEquals(orderBefore, orderRow(id, reader));
+        }
+        System.out.println("MySQL payment duplicate key rollback: HTTP 500 with /orders link, no internal leakage, independent SELECTs saw unchanged order row (including updated_at), items, stock/version and cart.");
+    }
+
     private long placeOrder(HttpClient client) throws Exception {
         String path = createdLocation(post(client, "/orders/create", orderForm(get(client, "/checkout"))));
         return Long.parseLong(path.substring("/orders/detail?id=".length()));
     }
 
     private Map<String, Object> orderRow(long id) {
-        return database.queryForMap("SELECT * FROM sales_order WHERE id = ?", id);
+        return orderRow(id, database);
+    }
+
+    private static Map<String, Object> orderRow(long id, JdbcTemplate jdbc) {
+        return jdbc.queryForMap("SELECT * FROM sales_order WHERE id = ?", id);
     }
 
     private static LocalDateTime createdAt(Map<String, Object> order) {
@@ -875,8 +1098,22 @@ class ClientOrderMySqlTest {
         assertEquals(expected, actual);
     }
 
+    private static void assertPaidRow(Map<String, Object> before, String paymentNo, LocalDateTime paidAt, Map<String, Object> actual) {
+        var expected = new LinkedHashMap<>(before);
+        expected.put("status", "PAID");
+        expected.put("payment_method", "MOCK");
+        expected.put("payment_no", paymentNo);
+        expected.put("paid_at", paidAt);
+        expected.put("updated_at", paidAt);
+        assertEquals(expected, actual);
+    }
+
     private static String orderDetailPath(long id) {
         return "/orders/detail?id=" + id;
+    }
+
+    private static String orderPaymentPath(long id) {
+        return "/orders/payment?id=" + id;
     }
 
     private static String cancelForm(HttpResponse<String> page, long id) {
@@ -884,9 +1121,22 @@ class ClientOrderMySqlTest {
         return "_csrf=" + encode(field(page, CSRF)) + "&orderId=" + id;
     }
 
+    private static String paymentForm(HttpResponse<String> page, long id, String outcome) {
+        assertEquals(200, page.statusCode());
+        return "_csrf=" + encode(field(page, CSRF)) + "&orderId=" + id + "&outcome=" + encode(outcome);
+    }
+
     private static void assertCancelRedirect(HttpResponse<String> response, long id) {
         assertEquals(303, response.statusCode());
         assertEquals(orderDetailPath(id), response.headers().firstValue("Location").orElseThrow());
+    }
+
+    private static String assertPaymentRedirect(HttpResponse<String> response, long id) {
+        assertEquals(303, response.statusCode());
+        String location = response.headers().firstValue("Location").orElseThrow();
+        assertTrue(location.matches("/orders/detail\\?id=" + id + "&notice=[0-9a-f]{32}"),
+                () -> "Unexpected payment redirect location: " + location);
+        return location;
     }
 
     private CartFixture createCheckoutCart() {

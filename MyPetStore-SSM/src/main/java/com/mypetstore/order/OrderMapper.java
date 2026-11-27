@@ -96,6 +96,18 @@ public interface OrderMapper {
     int cancelPendingOrder(@Param("userId") long userId, @Param("orderId") long orderId,
                            @Param("cancelledAt") LocalDateTime cancelledAt);
 
+    @Update("""
+            UPDATE sales_order
+            SET status = 'PAID',
+                payment_method = 'MOCK',
+                payment_no = #{paymentNo},
+                paid_at = #{paidAt},
+                updated_at = #{paidAt}
+            WHERE id = #{orderId} AND user_id = #{userId} AND status = 'PENDING_PAYMENT'
+            """)
+    int markPendingOrderPaid(@Param("userId") long userId, @Param("orderId") long orderId,
+                             @Param("paymentNo") String paymentNo, @Param("paidAt") LocalDateTime paidAt);
+
     @Getter
     @RequiredArgsConstructor
     final class PendingOrder {

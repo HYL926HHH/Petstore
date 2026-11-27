@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 教学模拟支付</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('orders', '', null)}"></header>
+    <main class="cart-main order-main">
+        <a class="checkout-back" th:href="@{/orders/detail(id=${order.id()})}">返回订单详情</a>
+        <h1>教学模拟支付</h1>
+        <p class="checkout-notice">教学模拟支付，不涉及真实资金。</p>
+        <section class="cart-summary payment-card" aria-labelledby="payment-order-title">
+            <h2 id="payment-order-title">待支付订单</h2>
+            <dl>
+                <div><dt>订单号</dt><dd data-payment-order-no="true" th:text="${order.orderNo()}">订单号</dd></div>
+                <div><dt>当前状态</dt><dd th:text="${order.status().label()}">待支付</dd></div>
+                <div class="cart-payable">
+                    <dt>应付总额</dt>
+                    <dd data-payment-amount="true"
+                        th:text="${'¥' + #numbers.formatDecimal(order.totalAmount(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd>
+                </div>
+            </dl>
+            <div class="payment-actions">
+                <form th:action="@{/orders/payment}" method="post">
+                    <input type="hidden" name="orderId" th:value="${order.id()}" />
+                    <input type="hidden" name="outcome" value="SUCCESS" />
+                    <button class="home-primary" type="submit">模拟支付成功</button>
+                </form>
+                <form th:action="@{/orders/payment}" method="post">
+                    <input type="hidden" name="orderId" th:value="${order.id()}" />
+                    <input type="hidden" name="outcome" value="FAILURE" />
+                    <button class="order-payment-fail-button" type="submit">模拟支付失败</button>
+                </form>
+            </div>
+        </section>
+    </main>
+</div>
+</body>
+</html>

@@ -11,7 +11,8 @@
 - 购物车三组真实 MySQL 并发、Chrome 和 Safari 持久化、应用重启及回归结果见[购物车联合验收](docs/verification/2026-11-26-cart-integration.md)。
 - `GET /checkout` 重新读取本人整车，展示当前单价、数量、小计与总额。页面确认绑定本人会话。 [整车结算确认验收](docs/verification/2026-11-26-client-checkout.md)
 - `POST /orders/create` 按已确认的整车和单价创建待支付订单。订单、明细、库存及版本、结算条目一起提交。
-- `GET /orders` 与 `GET /orders/detail?id=…` 提供本人订单列表、筛选分页和成交快照。待支付详情显示「模拟支付尚未开放」。 [下单和查询验收](docs/verification/2026-11-27-client-order-create-query.md)
+- `GET /orders` 与 `GET /orders/detail?id=…` 提供本人订单列表、筛选分页和成交快照。待支付详情提供「去模拟支付」与「取消订单」入口。 [下单和查询验收](docs/verification/2026-11-27-client-order-create-query.md)
+- `GET /orders/payment?id=…` 与 `POST /orders/payment` 提供教学模拟支付页以及「模拟支付成功」「模拟支付失败」两个明确动作，金额只取 `sales_order.total_amount`，与取消订单共用 `sales_order` 主键行锁。 [模拟支付验收](docs/verification/2026-11-27-client-mock-payment.md)
 - `POST /orders/cancel` 取消本人待支付订单。同一事务写入取消时间并按明细返还库存，重复请求保留首次取消结果。 [取消和联合验收](docs/verification/2026-11-27-client-order-cancel.md)
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
@@ -70,6 +71,8 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | `POST /orders/create` | 需要有效 CSRF、仍启用的 CUSTOMER、本会话的 `confirmationId` 和收货信息。成功后 `303` 至新订单详情。整车或任一单价变化时返回 `409` 并提示重新确认。 |
 | `GET /orders` | 本人订单。支持 `status`（默认 `ALL`）、`orderNo`（完整订单号）、`page`（默认 1）、`pageSize`（默认 10，范围 1–50）。 |
 | `GET /orders/detail?id=…` | 本人成交快照。本人范围查无记录统一返回 `403`。 |
+| `GET /orders/payment?id=…` | 只读展示本人待支付订单的订单号、固定订单总额与教学模拟支付说明。查无本人订单返回 `403`，非待支付状态返回 `409`。游客登录后规范化回跳该地址。 |
+| `POST /orders/payment` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人订单 ID `orderId` 与明确动作 `outcome`（`SUCCESS` 或 `FAILURE`），忽略额外金额或状态字段。待支付失败不写库，待支付成功写入 `PAID`/`MOCK`/唯一凭证/首次时间，已支付重复成功保留首次凭证与时间，均 `303` 至本人详情并附一次性 `notice` 提示键；非法状态或对已支付模拟失败返回 `409`。 |
 | `POST /orders/cancel` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人订单 ID `orderId`。首次及重复取消均 `303` 到本人详情，已支付及后续状态返回 `409`，恢复库存超过上限返回 `422`。 |
 | `POST /logout` | 要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
 | 其他未登记请求 | 由安全配置默认拒绝。 |
