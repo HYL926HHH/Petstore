@@ -420,6 +420,83 @@ body.console {
     font-weight: 650;
 }
 
+.pet-form-grid,
+.pet-grid {
+    display: grid;
+    gap: 12px;
+}
+
+.pet-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pet-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 16px;
+}
+
+.pet-form .login-field,
+.pet-form select,
+.pet-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.pet-form select,
+.pet-form textarea {
+    border: 0;
+    background: transparent;
+    color: #4a4450;
+    font: inherit;
+    outline: none;
+}
+
+.pet-form textarea {
+    min-height: 84px;
+    resize: vertical;
+}
+
+.pet-intro {
+    height: auto;
+    align-items: flex-start;
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+.photo-pick {
+    display: grid;
+    gap: 10px;
+    margin: 8px 0 14px;
+    color: #8d7d88;
+}
+
+.photo-pick span {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.62);
+    cursor: pointer;
+}
+
+.pet-photo-preview {
+    width: 160px;
+    height: 120px;
+    object-fit: cover;
+    border-radius: 16px;
+}
+
+.pet-photo {
+    width: 100%;
+    height: 180px;
+    object-fit: cover;
+    border-radius: 18px;
+    margin-bottom: 12px;
+    background: rgba(255, 255, 255, 0.45);
+}
+
 .login-submit {
     width: 100%;
     height: 52px;

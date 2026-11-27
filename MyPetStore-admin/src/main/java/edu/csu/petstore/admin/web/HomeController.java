@@ -2,6 +2,7 @@ package edu.csu.petstore.admin.web;
 
 import edu.csu.petstore.admin.category.CategoryBoardService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
+import edu.csu.petstore.admin.product.ProductAdminService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,10 +23,14 @@ public class HomeController {
 
     private final DashboardService dashboardService;
     private final CategoryBoardService categoryBoardService;
+    private final ProductAdminService productAdminService;
 
-    public HomeController(DashboardService dashboardService, CategoryBoardService categoryBoardService) {
+    public HomeController(DashboardService dashboardService,
+                          CategoryBoardService categoryBoardService,
+                          ProductAdminService productAdminService) {
         this.dashboardService = dashboardService;
         this.categoryBoardService = categoryBoardService;
+        this.productAdminService = productAdminService;
     }
 
     @GetMapping("/")
@@ -37,6 +42,12 @@ public class HomeController {
 
     @GetMapping("/manage/{code}")
     public String section(@PathVariable String code, Model model) {
+        if ("product".equals(code)) {
+            model.addAttribute("catalog", productAdminService.load());
+            model.addAttribute("sectionTitle", "商品管理");
+            model.addAttribute("active", "product");
+            return "home";
+        }
         if ("category".equals(code)) {
             model.addAttribute("groups", categoryBoardService.load());
             model.addAttribute("sectionTitle", "分类管理");

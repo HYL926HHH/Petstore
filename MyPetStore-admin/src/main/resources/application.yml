@@ -21,6 +21,10 @@ spring:
       connection-timeout: 3000
   thymeleaf:
     cache: false
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 8MB
 
 mybatis-plus:
   configuration:
