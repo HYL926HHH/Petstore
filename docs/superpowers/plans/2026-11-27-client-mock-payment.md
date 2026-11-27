@@ -40,12 +40,12 @@
   - **`protectedGetForTarget`**：与 `ORDER_DETAIL_TARGET` 并列，新增严格校验 `/orders/payment?id=<正BIGINT>` 的受保护 GET 目标识别并返回 `protectedGet(PAYMENT_PATH)`，由 `onAuthenticationSuccess` 复查当前主体权限后回跳该地址。
   - **`publicTarget`**：保持现有公开路由白名单不变，绝不放行 `/orders/payment`（手工访问 `/login?returnTo=/orders/payment?id=7` 登录后回 `/main`）。
 - **Flash 归属与一次性 `notice` 关联契约**：
-  - 为准确区分同一 Session 内同一订单的「模拟支付失败」「首次模拟支付成功」与「支付已处理」，并避免同会话双标签页反序打开或普通 `/orders/detail?id=<id>` GET 抢走提示，`POST /orders/payment` 在 Service 返回 `PaymentResult`（`PAID` / `ALREADY_PAID` / `FAILED`）后，由 Controller 生成一次性不透明服务端随机键 `notice`（如 32 位随机 hex，本身不承载业务语义），将 `PaymentResult` 存入 Spring MVC `FlashMap`，并以 `303 See Other` 重定向到 `/orders/detail?id=<orderId>&notice=<token>`（`SessionFlashMapManager` 精确绑定当前 Session、`targetRequestPath=/orders/detail` 与 `targetRequestParams={id, notice}`）。
-  - `GET /orders/detail` 始终优先从 `OrderQueryService.detail(userId, orderId)` 重新读库渲染订单状态、金额、支付方式、凭证与时间；仅当存在由当前请求精确匹配并消费到的 Input Flash `PaymentResult`，且与数据库当前最新 `order.status()` 一致时，才展示对应的一次性操作提示：
+  - 为区分同一 Session 内同一订单不同次提交的「模拟支付失败」「首次模拟支付成功」与「支付已处理」，并支持正常跟随 `303` 与串行刷新，`POST /orders/payment` 在 Service 返回 `PaymentResult`（`PAID` / `ALREADY_PAID` / `FAILED`）后，由 Controller 生成不透明服务端随机关联键 `notice`（如 32 位随机 hex，本身不承载业务语义），将 `PaymentResult` 存入 Spring MVC 默认 `SessionFlashMapManager` 的 `FlashMap`，并以 `303 See Other` 重定向到 `/orders/detail?id=<orderId>&notice=<token>`（绑定当前 Session、`targetRequestPath=/orders/detail` 与 `targetRequestParams={id, notice}`）。
+  - `GET /orders/detail` 始终优先从 `OrderQueryService.detail(userId, orderId)` 重新读库渲染订单状态、金额、支付方式、凭证与时间；仅当存在由当前请求匹配到的 Input Flash `PaymentResult`，且与数据库当前最新 `order.status()` 一致时，才展示对应短暂提示：
     - `FAILED` 仅在数据库当前 `status == PENDING_PAYMENT` 时显示「模拟支付失败，订单仍为待支付，可重新支付或取消。」；
     - `PAID` 仅在数据库当前 `status == PAID` 时显示「模拟支付成功，订单已转为待发货。」；
     - `ALREADY_PAID` 仅在数据库当前 `status == PAID` 时显示「支付已处理，已保留首次支付凭证与时间。」。
-  - URL 中的 `notice` 参数仅参与 `SessionFlashMapManager` 的精确匹配，Controller 不信任、不校验报错、也不回显该值：普通 `/orders/detail?id=<id>` 不会抢走带 `notice` 的 Flash；刷新 `/orders/detail?id=<id>&notice=<token>` 或手工伪造 `notice`、跨订单/跨会话访问、或失败后订单已被其他请求支付/取消时，均静默不渲染过时提示，页面完全以数据库真实状态为准（`PAID` 始终由数据库字段展示「待发货」「已模拟支付」「教学模拟支付」、凭证与时间；`PENDING_PAYMENT` 刷新后不残留失败历史）。游客访问 `/orders/detail?id=7&notice=...` 仍由 `LoginReturnTargets` 规范化为 `/orders/detail?id=7`。
+  - **默认 `SessionFlashMapManager` 边界与降级语义**：URL 中的 `notice` 仅用于关联当次提交，Controller 不信任、不校验报错、也不回显该值。正常跟随 `303` 时，同会话反序打开不同 `notice` 的两个标签页各自命中对应提示，普通 `/orders/detail?id=<id>`、其他订单和其他会话均取不到提示，串行刷新后提示清空；手工伪造 `notice` 或失败后订单已被其他请求支付/取消时均不渲染过时提示。同时明确 Spring 7.0.10 默认 `AbstractFlashMapManager` 的并发与参数边界：其在会话锁外先匹配、会话锁内再删除，且查询匹配采用「包含预期参数值」（附加额外或重复 `notice` 参数也可能命中），因此本教学场景仅将其定位为提交关联与短暂提示，**不承诺同一带 `notice` 链接被并发打开时的严格单次消费**（允许同一链接并发请求重复显示或提示被提前消费）；每次详情的真实业务状态、金额、凭证、时间及提示适用性均继续查库验证。游客访问 `/orders/detail?id=7&notice=...` 仍由 `LoginReturnTargets` 规范化为 `/orders/detail?id=7`。
 - **`CustomerNavigationAdvice`**：纳入 `OrderPaymentController`。`GET /orders/payment` 渲染通用页头时执行一次本人购物车徽标查询；`POST /orders/payment` 按方法+路径（`"POST".equals(method) && PAYMENT_PATH.equals(path)`）跳过徽标查询。
 - **异常与 500 路由边界**：
   - `OrderErrorHandler` 纳入 `OrderPaymentController`、处理 `OrderPaymentRejected`（`ORDER_UNAVAILABLE -> 403`、`STATE_CONFLICT -> 409`），并将 `PAYMENT_PATH` 加入 `unavailable(...)` 的订单分支：订单/支付业务查询、写入故障、唯一键冲突、死锁、锁超时或导航徽标数据访问异常，统一返回 `500` 订单错误页并提供 `/orders` 入口，不泄露 SQL/堆栈，绝不显示支付成功。
@@ -88,7 +88,7 @@
 - **MVC 验收（`OrderPaymentMvcTest`）**：
   - 路由与防护：GET/POST 参数 `400`（已鉴权 POST 的 `400` 断言未调用 `OrderPaymentService` 且与 `OrderMapper`/`OrderProductMapper`/`CartMapper` 无交互）、CSRF 缺失/错误 `403`、非待支付 `409`、越权/不存在同体 `403`、GET 只读且不查商品/明细、忽略篡改字段。
   - 登录回跳：同一 `MockHttpSession` 完成匿名 GET → `POST /login` → 核对 `302 Location`，覆盖规范化合法 ID（`/orders/payment?id=00015&amount=0.01` → `/orders/payment?id=15`）、缺失/非法/重复 ID 回 `/orders`、公开 `returnTo=/orders/payment?id=15` 回 `/main`、带有效 CSRF 的匿名 `POST /orders/payment` 清掉旧回跳并在登录后回 `/main`（绝不重放 POST）。
-  - Flash 归属与 500 边界：真实跟随 `303 Location`，覆盖同会话双标签页反序打开（首次成功 vs 已处理不串、不互抢）、普通 `/orders/detail?id=<id>` 不抢走带 `notice` 的 Flash、跨订单/跨会话不串、刷新后消失、失败后订单状态被改为 `PAID`/`CANCELLED` 时不渲染失败提示；验证业务/导航 DB 故障经 `OrderErrorHandler` 返回 `500` 带 `/orders` 入口，以及 `CustomerAccessFilter` 账号复查故障沿用认证 `500` 错误页。
+  - Flash 归属与 500 边界：真实跟随 `303 Location`，验证区分不同次提交、正常跟随 `303` 与串行刷新（同会话双标签页反序打开不同 `notice` 各自命中首次成功/已处理、普通 `/orders/detail?id=<id>` 不取提示、跨订单/跨会话不串、串行刷新后清空、失败后订单状态被改为 `PAID`/`CANCELLED` 时不渲染失败提示）；验证业务/导航 DB 故障经 `OrderErrorHandler` 返回 `500` 带 `/orders` 入口，以及 `CustomerAccessFilter` 账号复查故障沿用认证 `500` 错误页。
 - **隔离 MySQL 8.4.10 主流程与回滚验收**：
   1. **失败 → 成功 → 间隔时间重复成功（AC-20）**：真实下单生成两明细待支付订单；执行 `FAILURE` 后用独立连接比对 `sales_order` 整行（含 `updated_at` 与支付三字段为空）、`sales_order_item`、`product`、`cart_item` 均与提交前逐字段相等，并跟随 `303` 确认失败提示与重试/取消入口；再执行 `SUCCESS` 确认 `PAID`/`MOCK`/唯一 `payment_no`/`paid_at == updated_at`，跟随 `303` 确认详情显示「待发货」「已模拟支付」、凭证与时间且无支付/取消入口；推进测试时钟后再提交 `SUCCESS`，确认跟随 `303` 提示已处理，且独立连接查四表全字段（含 `payment_no`、`paid_at`、`updated_at`、库存和版本）完全不变。
   2. **金额与明细快照（AC-19）**：下单后在隔离库涨价、改名、换封面并下架商品，验证 `GET /orders/payment`、提交 `POST /orders/payment`（夹带伪造 `totalAmount`/`amount`/`price`/`userId`/`paymentNo`）及成功详情仍以原 `sales_order.total_amount` 成交并展示原 `sales_order_item` 成交明细快照，数据库中主表金额与全部明细快照均未变化。
@@ -106,10 +106,10 @@
 
 前置：用真实 HTTP 下单创建至少两条商品明细的待支付订单（A `32.50×2`，下单后 `10:v8`；B `18.00×1`，下单后 `7:v4`；总额 `83.00`；本人购物车已空）。使用同一买家的两个独立登录 HTTP 会话（分别持各自 Session Cookie 与有效 CSRF token），支付会话先读 `GET /orders/payment?id=<id>`，取消会话先读 `GET /orders/detail?id=<id>`。协调连接开启事务执行 `SELECT CONNECTION_ID() FROM sales_order WHERE id = ? FOR UPDATE` 持 `sales_order.PRIMARY` 排他记录锁。
 
-- **双等待观测与 MySQL 8.4 CATS 等权前提验证**：
+- **双等待观测与 MySQL 8.4 CATS 实际调度权重验证**：
   - 按指定顺序先发第一请求，联查 `performance_schema.data_lock_waits`、`data_locks` 与 `threads` 确认 **1** 个等待事务/线程（记录其 `REQUESTING_ENGINE_TRANSACTION_ID`）；再发第二请求，确认 **2** 个不同 `REQUESTING_ENGINE_TRANSACTION_ID` 和 **2** 个不同 `REQUESTING_THREAD_ID` 同时以 `X,REC_NOT_GAP` 等待协调连接持有的 `sales_order.PRIMARY`（`LOCK_DATA = <id>`）。
-  - 同步查询 `performance_schema.data_lock_waits` 确认这两笔等待事务均未阻塞任何其他事务（`BLOCKING_ENGINE_TRANSACTION_ID` 中均不含该两笔事务 ID），证明在 MySQL 8.4 CATS 调度下二者权重相等（均为 0），满足等权按等待时长优先调度前提；释放前断言两异步 HTTP 请求均未完成且四表快照不变。
-  - 若运行期发生极端调度偏离，仍以**硬断言实际获胜方向**为唯一通过标准（或在需要绝对确定性时通过仅测试生效的同步屏障在首笔事务锁后/次笔入队前控制顺序，同时保留上述双等待观测），并记录每次运行的实际赢家、响应码与锁等待证据。
+  - 释放协调连接前，按上述两笔等待事务的 `REQUESTING_ENGINE_TRANSACTION_ID` 查询 `INFORMATION_SCHEMA.INNODB_TRX.TRX_SCHEDULE_WEIGHT` 核对实际调度权重相等（不预设固定数值，并记录观测到的实际权重与事务 ID）；同时断言两异步 HTTP 请求均未完成且四表快照不变。
+  - 释放后仍以**硬断言指定方向的实际赢家**、双方 `303`/`409` 响应与四表快照为通过标准并记录实际赢家；若实库观测中无法获得稳定等权，双等待继续作为同一主键行真实竞争证据，另以仅测试生效的同步点分别控制两个获胜方向并核对各自 `303`/`409` 与四表结果。
 
 | 顺序 | 预期双方响应与实际赢家断言 | 独立连接核对四表最终结果 |
 | --- | --- | --- |
