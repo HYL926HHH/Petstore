@@ -392,6 +392,42 @@ body.console {
     border-top: 1px solid rgba(255, 255, 255, 0.55);
     text-align: left;
     font-weight: 500;
+    vertical-align: top;
+}
+
+.orders small {
+    display: block;
+    margin-top: 4px;
+    color: #8d7d88;
+}
+
+.ship-status {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.62);
+}
+
+.ship-status.wait {
+    background: rgba(255, 214, 214, 0.85);
+}
+
+.ship-status.done {
+    background: rgba(231, 243, 138, 0.85);
+}
+
+.ship-form {
+    margin: 0;
+}
+
+.ship-button {
+    height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: #7d9a86;
+    color: #fff;
+    cursor: pointer;
 }
 
 .category-grid {

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MyPetStore 管理端</title>
-    <link rel="stylesheet" th:href="@{/css/admin.css(v=pink)}">
+    <link rel="stylesheet" th:href="@{/css/admin.css(v=ship)}">
 </head>
 <body class="console">
 <aside class="side">
@@ -14,7 +14,7 @@
         <a th:href="@{/}" th:classappend="${active == 'home'} ? 'active'">经营概览</a>
         <a th:href="@{/manage/revenue}" th:classappend="${active == 'revenue'} ? 'active'">营收统计</a>
         <a th:href="@{/manage/category}" th:classappend="${active == 'category'} ? 'active'">分类管理</a>
-        <a th:href="@{/manage/product}" th:classappend="${active == 'product'} ? 'active'">商品管理</a>
+        <a th:href="@{/manage/product}" th:classappend="${active == 'product'} ? 'active'">宠物管理</a>
         <a th:href="@{/manage/order}" th:classappend="${active == 'order'} ? 'active'">订单发货</a>
         <a th:href="@{/manage/stock}" th:classappend="${active == 'stock'} ? 'active'">库存补货</a>
         <a th:href="@{/manage/user}" th:classappend="${active == 'user'} ? 'active'">用户账号</a>
@@ -182,7 +182,79 @@
         </script>
     </section>
 
-    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue' and active != 'category' and active != 'product'}">
+    <section th:if="${active == 'order'}">
+        <p class="toast" th:if="${orderError}" th:text="${orderError}">只有未发货的订单可以发货</p>
+        <p class="toast" th:if="${orderNotice}" th:text="${orderNotice}">订单已发货</p>
+        <p class="note" th:if="${shipments == null or !shipments.available}">暂时读不到订单。</p>
+        <div th:if="${shipments != null and shipments.available}">
+            <section class="stat-row">
+                <article class="stat-card">
+                    <p>未发货</p>
+                    <strong th:text="${shipments.waiting}">0</strong>
+                    <span>买家端显示待发货</span>
+                </article>
+                <article class="stat-card">
+                    <p>已发货</p>
+                    <strong th:text="${shipments.shipped}">0</strong>
+                    <span>买家端显示待收货或已完成</span>
+                </article>
+            </section>
+            <p class="note">未发货和已发货都来自买家正在看的订单。只有未发货可以发货，发出后买家端会变成待收货。</p>
+            <article class="panel-block">
+                <p class="empty" th:if="${shipments.orders.isEmpty()}">当前没有需要配送的订单。</p>
+                <table class="orders" th:if="${!shipments.orders.isEmpty()}">
+                    <thead>
+                    <tr>
+                        <th>订单号</th>
+                        <th>商品</th>
+                        <th>收货人</th>
+                        <th>金额</th>
+                        <th>下单时间</th>
+                        <th>发货状态</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="order : ${shipments.orders}">
+                        <td th:text="${order.orderNo}">NO</td>
+                        <td>
+                            <strong th:text="${order.items}">商品</strong>
+                            <small th:text="${order.address}">地址</small>
+                        </td>
+                        <td>
+                            <strong th:text="${order.receiver}">收货人</strong>
+                            <small th:text="${order.phone}">电话</small>
+                        </td>
+                        <td th:text="${order.amount}">0.00</td>
+                        <td>
+                            <span th:text="${order.createdAt}">时间</span>
+                            <small th:if="${!order.waiting}" th:text="'发货 ' + ${order.shippedAt}">发货时间</small>
+                        </td>
+                        <td>
+                            <span class="ship-status" th:classappend="${order.waiting} ? 'wait' : 'done'" th:text="${order.shipLabel}">未发货</span>
+                            <small th:text="${order.buyerLabel}">买家端显示待发货</small>
+                        </td>
+                        <td>
+                            <form class="ship-form" th:if="${order.waiting}" method="post" th:action="@{/manage/order/ship}">
+                                <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+                                <input type="hidden" name="orderNo" th:value="${order.orderNo}">
+                                <button class="ship-button" type="submit">发货</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </article>
+        </div>
+        <script th:if="${orderError != null or orderNotice != null}">
+            var orderToast = document.querySelector(".toast");
+            if (orderToast) {
+                window.setTimeout(function () { orderToast.remove(); }, 2600);
+            }
+        </script>
+    </section>
+
+    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue' and active != 'category' and active != 'product' and active != 'order'}">
         <p class="note" th:text="${sectionTitle} + ' 还没开始做。现有商品、分类和订单先在经营概览里查看。'">还没开始做。</p>
     </section>
 

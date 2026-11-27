@@ -2,6 +2,7 @@ package edu.csu.petstore.admin.web;
 
 import edu.csu.petstore.admin.category.CategoryBoardService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
+import edu.csu.petstore.admin.order.OrderAdminService;
 import edu.csu.petstore.admin.product.ProductAdminService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -15,7 +16,7 @@ public class HomeController {
 
     private static final Map<String, String> SECTIONS = Map.of(
             "category", "分类管理",
-            "product", "商品管理",
+            "product", "宠物管理",
             "order", "订单发货",
             "stock", "库存补货",
             "user", "用户账号"
@@ -24,13 +25,16 @@ public class HomeController {
     private final DashboardService dashboardService;
     private final CategoryBoardService categoryBoardService;
     private final ProductAdminService productAdminService;
+    private final OrderAdminService orderAdminService;
 
     public HomeController(DashboardService dashboardService,
                           CategoryBoardService categoryBoardService,
-                          ProductAdminService productAdminService) {
+                          ProductAdminService productAdminService,
+                          OrderAdminService orderAdminService) {
         this.dashboardService = dashboardService;
         this.categoryBoardService = categoryBoardService;
         this.productAdminService = productAdminService;
+        this.orderAdminService = orderAdminService;
     }
 
     @GetMapping("/")
@@ -44,7 +48,7 @@ public class HomeController {
     public String section(@PathVariable String code, Model model) {
         if ("product".equals(code)) {
             model.addAttribute("catalog", productAdminService.load());
-            model.addAttribute("sectionTitle", "商品管理");
+            model.addAttribute("sectionTitle", "宠物管理");
             model.addAttribute("active", "product");
             return "home";
         }
@@ -52,6 +56,12 @@ public class HomeController {
             model.addAttribute("groups", categoryBoardService.load());
             model.addAttribute("sectionTitle", "分类管理");
             model.addAttribute("active", "category");
+            return "home";
+        }
+        if ("order".equals(code)) {
+            model.addAttribute("shipments", orderAdminService.load());
+            model.addAttribute("sectionTitle", "订单发货");
+            model.addAttribute("active", "order");
             return "home";
         }
         if ("revenue".equals(code)) {
