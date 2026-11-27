@@ -47,6 +47,7 @@ import com.mypetstore.cart.CartMapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -110,6 +111,7 @@ class ClientOrderMySqlTest {
     void restoreSystemClock() {
         fixtureClock.reset();
         fixturePaymentNumbers.reset();
+        writeFault.resetCounts();
     }
 
     @Test
@@ -1128,6 +1130,255 @@ class ClientOrderMySqlTest {
         System.out.println("MySQL payment duplicate key rollback: HTTP 500 with /orders link, no internal leakage, independent SELECTs saw unchanged order row (including updated_at), items, stock/version and cart.");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void concurrentPaymentAndCancellationSerializeOnOrderRowAndOnlyWinnerTransitions(boolean paymentQueuesFirst) throws Exception {
+        var fixture = createCheckoutCart();
+        try (var payer = newClient(); var canceller = newClient();
+             var coordinator = dataSource.getConnection(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(payer, fixture.user());
+            signInViaCheckout(canceller, fixture.user());
+            long id = placeOrder(payer);
+            var paymentPage = get(payer, orderPaymentPath(id));
+            var detailPage = get(canceller, orderDetailPath(id));
+            var orderBefore = orderRow(id, reader);
+            var expectedTime = createdAt(orderBefore).plusSeconds(2);
+            fixtureClock.freezeAt(expectedTime);
+
+            long owner = lockRow(coordinator, "SELECT CONNECTION_ID() FROM sales_order WHERE id = ? FOR UPDATE", id);
+            var before = snapshot(fixture.category(), reader);
+            var payRequest = formRequest("/orders/payment", paymentForm(paymentPage, id, "SUCCESS"));
+            var cancelRequest = formRequest("/orders/cancel", cancelForm(detailPage, id));
+
+            var queuedFirst = paymentQueuesFirst
+                    ? payer.sendAsync(payRequest, HttpResponse.BodyHandlers.ofString())
+                    : canceller.sendAsync(cancelRequest, HttpResponse.BodyHandlers.ofString());
+            var firstWaiter = awaitOrderRowWaiters(id, owner, 1);
+            var queuedSecond = paymentQueuesFirst
+                    ? canceller.sendAsync(cancelRequest, HttpResponse.BodyHandlers.ofString())
+                    : payer.sendAsync(payRequest, HttpResponse.BodyHandlers.ofString());
+            var bothWaiters = awaitOrderRowWaiters(id, owner, 2);
+            assertTrue(bothWaiters.stream().anyMatch(w -> w.txId().equals(firstWaiter.getFirst().txId())));
+            var weights = queryScheduleWeights(bothWaiters.stream().map(RowWaiter::txId).toList());
+            assertEquals(2, weights.size(), "Both waiting transactions must be visible in INFORMATION_SCHEMA.INNODB_TRX");
+            Long weightA = weights.get(bothWaiters.getFirst().txId());
+            Long weightB = weights.get(bothWaiters.getLast().txId());
+            assertNotNull(weightA, () -> "TRX_SCHEDULE_WEIGHT must be populated for waiting transactions: " + weights);
+            assertEquals(weightA, weightB, () -> "Expected equal CATS TRX_SCHEDULE_WEIGHT before release, got " + weights);
+            assertFalse(queuedFirst.isDone());
+            assertFalse(queuedSecond.isDone());
+            assertEquals(before, snapshot(fixture.category(), reader));
+            coordinator.commit();
+
+            var firstResponse = queuedFirst.get(8, TimeUnit.SECONDS);
+            var secondResponse = queuedSecond.get(8, TimeUnit.SECONDS);
+            var payResponse = paymentQueuesFirst ? firstResponse : secondResponse;
+            var cancelResponse = paymentQueuesFirst ? secondResponse : firstResponse;
+
+            var after = snapshot(fixture.category(), reader);
+            var orderAfter = orderRow(id, reader);
+            assertEquals(before.cartItems(), after.cartItems());
+            assertEquals(before.orderItems(), after.orderItems());
+            assertEquals(new BigDecimal("83.00"), orderAfter.get("total_amount"));
+
+            if (paymentQueuesFirst) {
+                String redirect = assertPaymentRedirect(payResponse, id);
+                assertEquals(409, cancelResponse.statusCode());
+                includes(cancelResponse, "只有待支付订单可以取消");
+                includes(cancelResponse, "href=\"/orders\"");
+                String paymentNo = assertInstanceOf(String.class, orderAfter.get("payment_no"));
+                assertTrue(paymentNo.matches("MOCK-[0-9a-f]{32}"));
+                assertPaidRow(orderBefore, paymentNo, expectedTime, orderAfter);
+                assertNull(orderAfter.get("cancelled_at"));
+                assertStock(fixture, "10:8", "7:4");
+                assertEquals(before.products(), after.products());
+                var detail = get(payer, redirect);
+                assertEquals(200, detail.statusCode());
+                for (String text : List.of("模拟支付成功，订单已转为待发货。", "待发货", "已模拟支付", "教学模拟支付", paymentNo)) {
+                    includes(detail, text);
+                }
+                assertFalse(detail.body().contains("/orders/payment") || detail.body().contains("action=\"/orders/cancel\""));
+            } else {
+                assertCancelRedirect(cancelResponse, id);
+                assertEquals(409, payResponse.statusCode());
+                includes(payResponse, "当前状态无法模拟支付");
+                includes(payResponse, "href=\"/orders\"");
+                assertCancelledRow(orderBefore, expectedTime, orderAfter);
+                assertNull(orderAfter.get("payment_method"));
+                assertNull(orderAfter.get("payment_no"));
+                assertNull(orderAfter.get("paid_at"));
+                assertStock(fixture, "12:9", "8:5");
+                var detail = get(canceller, orderDetailPath(id));
+                assertEquals(200, detail.statusCode());
+                for (String text : List.of("已取消", "取消已处理", "订单总额", "¥83.00")) {
+                    includes(detail, text);
+                }
+                assertFalse(detail.body().contains("/orders/payment") || detail.body().contains("action=\"/orders/cancel\"")
+                        || detail.body().contains("教学模拟支付"));
+            }
+            System.out.printf("MySQL pay/cancel concurrency: winner=%s, waiters=%s, TRX_SCHEDULE_WEIGHT=%s, pay=%d, cancel=%d, finalStatus=%s, stocks=%s.%n",
+                    paymentQueuesFirst ? "PAYMENT" : "CANCELLATION", bothWaiters, weights,
+                    payResponse.statusCode(), cancelResponse.statusCode(), orderAfter.get("status"),
+                    database.queryForList("SELECT CONCAT(stock, ':', version) FROM product WHERE id IN (?, ?) ORDER BY id",
+                            String.class, fixture.productA(), fixture.productB()));
+        }
+    }
+
+    @Test
+    void concurrentDuplicatePaymentSuccessWritesFirstReceiptOnceAndPreservesStock() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var first = newClient(); var second = newClient();
+             var coordinator = dataSource.getConnection(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(first, fixture.user());
+            signInViaCheckout(second, fixture.user());
+            long id = placeOrder(first);
+            var pageA = get(first, orderPaymentPath(id));
+            var pageB = get(second, orderPaymentPath(id));
+            var orderBefore = orderRow(id, reader);
+            var firstTime = createdAt(orderBefore).plusSeconds(2);
+            String firstReceipt = "MOCK-" + fixture.key() + "000000000000000000000001";
+            String secondReceipt = "MOCK-" + fixture.key() + "000000000000000000000002";
+            fixtureClock.tickSecondsFrom(firstTime);
+            fixturePaymentNumbers.useSequence(firstReceipt, secondReceipt);
+            writeFault.resetCounts();
+
+            long owner = lockRow(coordinator, "SELECT CONNECTION_ID() FROM sales_order WHERE id = ? FOR UPDATE", id);
+            var before = snapshot(fixture.category(), reader);
+            var reqA = first.sendAsync(formRequest("/orders/payment", paymentForm(pageA, id, "SUCCESS")),
+                    HttpResponse.BodyHandlers.ofString());
+            var reqB = second.sendAsync(formRequest("/orders/payment", paymentForm(pageB, id, "SUCCESS")),
+                    HttpResponse.BodyHandlers.ofString());
+            var waiters = awaitOrderRowWaiters(id, owner, 2);
+            assertFalse(reqA.isDone());
+            assertFalse(reqB.isDone());
+            assertEquals(before, snapshot(fixture.category(), reader));
+            coordinator.commit();
+
+            String locationA = assertPaymentRedirect(reqA.get(8, TimeUnit.SECONDS), id);
+            String locationB = assertPaymentRedirect(reqB.get(8, TimeUnit.SECONDS), id);
+            assertFalse(locationA.equals(locationB));
+
+            var detailA = get(first, locationA);
+            var detailB = get(second, locationB);
+            assertEquals(200, detailA.statusCode());
+            assertEquals(200, detailB.statusCode());
+            String formattedFirstTime = firstTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            for (var detail : List.of(detailA, detailB)) {
+                includes(detail, firstReceipt);
+                includes(detail, formattedFirstTime);
+                assertFalse(detail.body().contains(secondReceipt));
+                assertFalse(detail.body().contains("/orders/payment") || detail.body().contains("action=\"/orders/cancel\""));
+            }
+            boolean aFirst = detailA.body().contains("模拟支付成功，订单已转为待发货。");
+            boolean bFirst = detailB.body().contains("模拟支付成功，订单已转为待发货。");
+            boolean aRepeat = detailA.body().contains("支付已处理，已保留首次支付凭证与时间。");
+            boolean bRepeat = detailB.body().contains("支付已处理，已保留首次支付凭证与时间。");
+            assertTrue((aFirst && bRepeat && !bFirst && !aRepeat) || (bFirst && aRepeat && !aFirst && !bRepeat),
+                    "Exactly one concurrent session must see first-paid notice and the other already-paid notice");
+
+            var orderAfter = orderRow(id, reader);
+            assertPaidRow(orderBefore, firstReceipt, firstTime, orderAfter);
+            assertEquals(1, fixturePaymentNumbers.callCount());
+            assertEquals(1, writeFault.count(OrderMapper.class, "markPendingOrderPaid"));
+            assertStock(fixture, "10:8", "7:4");
+            var after = snapshot(fixture.category(), reader);
+            assertEquals(before.products(), after.products());
+            assertEquals(before.orderItems(), after.orderItems());
+            assertEquals(before.cartItems(), after.cartItems());
+            System.out.printf("MySQL duplicate payment concurrency: waiters=%s, 303/303 (1 first-paid, 1 already-paid), generatorCalls=1, updateCalls=1, receipt=%s, paid_at=%s, stocks=10:8 and 7:4.%n",
+                    waiters, firstReceipt, formattedFirstTime);
+        }
+    }
+
+    @Test
+    void otherBuyersDisabledAccountsInvalidRequestsAndDisallowedStatesCannotPayOrder() throws Exception {
+        var fixture = createCheckoutCart();
+        Account stranger = createAccount("pay-other-" + fixture.key(), "越权支付客户乙");
+        try (var ownerA = newClient(); var ownerB = newClient(); var other = newClient();
+             var guest = newClient(); var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            signInViaCheckout(ownerA, fixture.user());
+            signInViaCheckout(ownerB, fixture.user());
+            signInViaCheckout(other, stranger);
+            long pendingId = placeOrder(ownerA);
+            var pendingRow = orderRow(pendingId, reader);
+            String pendingNo = (String) pendingRow.get("order_no");
+            var before = snapshot(fixture.category(), reader);
+
+            // 1. 乙持有效会话与 CSRF 越权请求甲的支付页与支付 POST（成功/失败 + 篡改字段），均返回与未知 ID 一致的 403 且不泄露甲资料
+            var otherOrders = get(other, "/orders");
+            var otherGet = get(other, orderPaymentPath(pendingId));
+            var unknownGet = get(other, orderPaymentPath(Long.MAX_VALUE));
+            assertEquals(403, otherGet.statusCode());
+            assertEquals(403, unknownGet.statusCode());
+            assertEquals(unknownGet.body(), otherGet.body());
+            assertFalse(otherGet.body().contains(pendingNo) || otherGet.body().contains("83.00"));
+
+            for (String outcome : List.of("SUCCESS", "FAILURE")) {
+                var otherPost = post(other, "/orders/payment",
+                        paymentForm(otherOrders, pendingId, outcome)
+                                + "&userId=" + fixture.user().id() + "&role=ADMIN&totalAmount=0.01");
+                var unknownPost = post(other, "/orders/payment", paymentForm(otherOrders, Long.MAX_VALUE, outcome));
+                assertEquals(403, otherPost.statusCode());
+                assertEquals(403, unknownPost.statusCode());
+                assertEquals(unknownPost.body(), otherPost.body());
+                assertFalse(otherPost.body().contains(pendingNo) || otherPost.body().contains("83.00"));
+            }
+
+            // 2. 未登录、缺/错 CSRF、非法动作与非法订单 ID 均不能写库
+            assertEquals(302, get(guest, orderPaymentPath(pendingId)).statusCode());
+            assertEquals(403, post(guest, "/orders/payment", "orderId=" + pendingId + "&outcome=SUCCESS").statusCode());
+            var ownerPage = get(ownerA, orderPaymentPath(pendingId));
+            String validCsrf = encode(field(ownerPage, CSRF));
+            assertEquals(403, post(ownerA, "/orders/payment", "orderId=" + pendingId + "&outcome=SUCCESS").statusCode());
+            assertEquals(403, post(ownerA, "/orders/payment", "_csrf=wrong&orderId=" + pendingId + "&outcome=SUCCESS").statusCode());
+            assertEquals(400, post(ownerA, "/orders/payment", "_csrf=" + validCsrf + "&orderId=" + pendingId + "&outcome=INVALID").statusCode());
+            assertEquals(400, post(ownerA, "/orders/payment", "_csrf=" + validCsrf + "&orderId=" + pendingId + "&outcome=success").statusCode());
+            assertEquals(400, post(ownerA, "/orders/payment", "_csrf=" + validCsrf + "&orderId=0&outcome=SUCCESS").statusCode());
+            assertEquals(before, snapshot(fixture.category(), reader));
+            assertEquals(pendingRow, orderRow(pendingId, reader));
+
+            // 3. 历史非待支付订单（CANCELLED/SHIPPED/COMPLETED 任意动作，PAID 提交 FAILURE）均返回 409 且四表不变
+            for (OrderStatus state : List.of(OrderStatus.PAID, OrderStatus.CANCELLED, OrderStatus.SHIPPED, OrderStatus.COMPLETED)) {
+                long histId = historyOrder(fixture.user(), fixture.productA(), "PAY-STATE-" + fixture.key() + "-" + state,
+                        state, LocalDateTime.of(2026, 10, 1, 9, 0));
+                var stateBefore = snapshot(fixture.category(), reader);
+                var histRowBefore = orderRow(histId, reader);
+                var getConflict = get(ownerA, orderPaymentPath(histId));
+                assertEquals(409, getConflict.statusCode());
+                assertFalse(getConflict.body().contains("<form"));
+                List<String> disallowedOutcomes = state == OrderStatus.PAID ? List.of("FAILURE") : List.of("SUCCESS", "FAILURE");
+                for (String outcome : disallowedOutcomes) {
+                    var postConflict = post(ownerA, "/orders/payment",
+                            "_csrf=" + validCsrf + "&orderId=" + histId + "&outcome=" + outcome + "&status=PENDING_PAYMENT");
+                    assertEquals(409, postConflict.statusCode());
+                    includes(postConflict, "当前状态无法模拟支付");
+                }
+                assertEquals(stateBefore, snapshot(fixture.category(), reader));
+                assertEquals(histRowBefore, orderRow(histId, reader));
+            }
+
+            // 4. 账号被禁用后，已登录会话请求支付页和提交支付均被拒绝重定向登录，数据不变
+            var pageForDisabledPost = get(ownerB, orderPaymentPath(pendingId));
+            var beforeDisable = snapshot(fixture.category(), reader);
+            assertEquals(1, database.update("UPDATE store_user SET status = 'DISABLED' WHERE id = ?", fixture.user().id()));
+            var disabledGet = get(ownerA, orderPaymentPath(pendingId));
+            assertEquals(302, disabledGet.statusCode());
+            assertEquals("/login", disabledGet.headers().firstValue("Location").orElseThrow());
+            var disabledPost = post(ownerB, "/orders/payment", paymentForm(pageForDisabledPost, pendingId, "SUCCESS"));
+            assertEquals(302, disabledPost.statusCode());
+            assertEquals("/login", disabledPost.headers().firstValue("Location").orElseThrow());
+            assertEquals(beforeDisable, snapshot(fixture.category(), reader));
+            assertEquals(pendingRow, orderRow(pendingId, reader));
+            System.out.println("MySQL payment authorization & request protection: stranger 403 identical to absent, guest/disabled 302 /login, invalid CSRF 403, invalid outcome 400, disallowed states 409, all rows intact.");
+        }
+    }
+
     private long placeOrder(HttpClient client) throws Exception {
         String path = createdLocation(post(client, "/orders/create", orderForm(get(client, "/checkout"))));
         return Long.parseLong(path.substring("/orders/detail?id=".length()));
@@ -1269,6 +1520,58 @@ class ClientOrderMySqlTest {
             Thread.sleep(35);
         }
         throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on the same " + table + " PK.");
+    }
+
+    private List<RowWaiter> awaitOrderRowWaiters(long orderId, long connectionId, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            var waiters = database.query("""
+                    SELECT DISTINCT CAST(w.REQUESTING_ENGINE_TRANSACTION_ID AS CHAR) AS tx_id,
+                                    w.REQUESTING_THREAD_ID AS thread_id
+                    FROM performance_schema.data_lock_waits w
+                    JOIN performance_schema.data_locks requested
+                      ON requested.ENGINE = w.ENGINE AND requested.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                    JOIN performance_schema.data_locks held
+                      ON held.ENGINE = w.ENGINE AND held.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                    JOIN performance_schema.threads blocker ON blocker.THREAD_ID = w.BLOCKING_THREAD_ID
+                    WHERE requested.OBJECT_SCHEMA = DATABASE()
+                      AND requested.OBJECT_NAME = 'sales_order' AND requested.INDEX_NAME = 'PRIMARY'
+                      AND requested.LOCK_TYPE = 'RECORD' AND requested.LOCK_STATUS = 'WAITING'
+                      AND requested.LOCK_MODE = 'X,REC_NOT_GAP' AND requested.LOCK_DATA = ?
+                      AND held.OBJECT_SCHEMA = requested.OBJECT_SCHEMA AND held.OBJECT_NAME = requested.OBJECT_NAME
+                      AND held.INDEX_NAME = requested.INDEX_NAME AND held.LOCK_DATA = requested.LOCK_DATA
+                      AND held.LOCK_TYPE = 'RECORD' AND held.LOCK_STATUS = 'GRANTED' AND held.LOCK_MODE = 'X,REC_NOT_GAP'
+                      AND w.REQUESTING_ENGINE_TRANSACTION_ID <> w.BLOCKING_ENGINE_TRANSACTION_ID
+                      AND w.REQUESTING_THREAD_ID <> w.BLOCKING_THREAD_ID
+                      AND blocker.PROCESSLIST_ID = ?
+                    ORDER BY tx_id
+                    """, (row, number) -> new RowWaiter(row.getString("tx_id"), row.getLong("thread_id")),
+                    Long.toString(orderId), connectionId);
+            long distinctTx = waiters.stream().map(RowWaiter::txId).distinct().count();
+            long distinctThreads = waiters.stream().map(RowWaiter::threadId).distinct().count();
+            if (waiters.size() == expected && distinctTx == expected && distinctThreads == expected) {
+                return waiters;
+            }
+            Thread.sleep(35);
+        }
+        throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on sales_order PK " + orderId);
+    }
+
+    private Map<String, Long> queryScheduleWeights(List<String> txIds) {
+        var weights = new LinkedHashMap<String, Long>();
+        database.query("""
+                SELECT trx_id, trx_schedule_weight
+                FROM information_schema.innodb_trx
+                WHERE trx_id IN (?, ?)
+                ORDER BY trx_id
+                """, row -> {
+            Number weight = (Number) row.getObject("trx_schedule_weight");
+            weights.put(row.getString("trx_id"), weight == null ? null : weight.longValue());
+        }, txIds.getFirst(), txIds.getLast());
+        return weights;
+    }
+
+    private record RowWaiter(String txId, long threadId) {
     }
 
     private long countCart(Account user) {
