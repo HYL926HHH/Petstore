@@ -1,5 +1,6 @@
 package edu.csu.petstore.admin.web;
 
+import edu.csu.petstore.admin.category.CategoryBoardService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -20,9 +21,11 @@ public class HomeController {
     );
 
     private final DashboardService dashboardService;
+    private final CategoryBoardService categoryBoardService;
 
-    public HomeController(DashboardService dashboardService) {
+    public HomeController(DashboardService dashboardService, CategoryBoardService categoryBoardService) {
         this.dashboardService = dashboardService;
+        this.categoryBoardService = categoryBoardService;
     }
 
     @GetMapping("/")
@@ -34,6 +37,12 @@ public class HomeController {
 
     @GetMapping("/manage/{code}")
     public String section(@PathVariable String code, Model model) {
+        if ("category".equals(code)) {
+            model.addAttribute("groups", categoryBoardService.load());
+            model.addAttribute("sectionTitle", "分类管理");
+            model.addAttribute("active", "category");
+            return "home";
+        }
         if ("revenue".equals(code)) {
             model.addAttribute("revenue", dashboardService.revenue());
             model.addAttribute("sectionTitle", "营收统计");

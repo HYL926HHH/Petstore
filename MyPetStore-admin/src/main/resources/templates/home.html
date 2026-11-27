@@ -30,6 +30,26 @@
         <p class="who" th:text="${adminName}">商城管理员</p>
     </header>
 
+    <section th:if="${active == 'category'}">
+        <p class="note" th:if="${groups == null or groups.isEmpty()}">暂时读不到分类。</p>
+        <div class="category-grid" th:if="${groups != null and !groups.isEmpty()}">
+            <article class="panel-block category-card" th:each="group : ${groups}">
+                <p class="category-kicker" th:text="${group.title}">猫</p>
+                <h2 th:text="${group.storedName}">猫类</h2>
+                <p class="note" th:text="${group.products} + ' 件商品'">0 件商品</p>
+                <div class="category-branch" th:each="branch : ${group.branches}">
+                    <h3 th:if="${group.branches.size() > 1}" th:text="${branch.name}">水族</h3>
+                    <ul class="plain-list">
+                        <li th:each="child : ${branch.children}">
+                            <span th:text="${child.name}">宠物</span>
+                            <strong th:text="${child.products} + ' 件'">0 件</strong>
+                        </li>
+                    </ul>
+                </div>
+            </article>
+        </div>
+    </section>
+
     <section class="panel-block" th:if="${active == 'revenue'}">
         <p class="note" th:if="${revenue == null or !revenue.available}">暂时读不到营收数据。</p>
         <div th:if="${revenue != null and revenue.available}">
@@ -77,7 +97,7 @@
         </div>
     </section>
 
-    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue'}">
+    <section class="panel-block" th:if="${sectionTitle != null and active != 'revenue' and active != 'category'}">
         <p class="note" th:text="${sectionTitle} + ' 还没开始做。现有商品、分类和订单先在经营概览里查看。'">还没开始做。</p>
     </section>
 

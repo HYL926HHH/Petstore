@@ -394,9 +394,30 @@ body.console {
     font-weight: 500;
 }
 
-.orders th {
-    color: #8d7d88;
+.category-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.category-kicker {
+    display: inline-block;
+    margin: 0 0 10px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(231, 243, 138, 0.85);
+    color: #4a4450;
     font-size: 13px;
+}
+
+.category-card h2 {
+    margin-bottom: 4px;
+}
+
+.category-branch h3 {
+    margin: 14px 0 0;
+    font-size: 15px;
+    font-weight: 650;
 }
 
 .login-submit {
