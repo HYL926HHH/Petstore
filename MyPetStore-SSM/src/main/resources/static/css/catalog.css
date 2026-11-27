@@ -265,6 +265,20 @@ img { display: block; }
 }
 .checkout-shipping :is(input, textarea):disabled { background: #f3f5f7; }
 .checkout-address { grid-column: 1 / -1; }
+.checkout-shipping-title { padding: 0; margin-bottom: 8px; color: var(--catalog-deep); }
+.checkout-field-error { margin: 4px 0 0; color: #742d1b; font-size: .9rem; }
+.checkout-notice { margin: 0 0 16px; padding: 10px 14px; color: #742d1b; background: #fff4e3; }
+.checkout-submit { margin-top: 16px; }
+.order-error-shipping { margin-top: 20px; text-align: left; }
+.order-search { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.order-search label { display: grid; gap: 4px; color: var(--catalog-deep); }
+.order-search :is(input, select) { min-height: 42px; padding: 6px 8px; border: 1px solid var(--catalog-line); font: inherit; }
+.order-result-count { color: #4f5861; }
+.order-list td:first-child { overflow-wrap: anywhere; }
+.order-shipping-info { display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 0; }
+.order-shipping-info div { min-width: 0; }
+.order-shipping-info dt { color: #4f5861; }
+.order-shipping-info dd { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 @media (max-width: 900px) {
     .site-header__top { align-items: flex-start; flex-direction: column; }

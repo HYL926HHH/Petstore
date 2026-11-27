@@ -9,12 +9,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
@@ -23,23 +27,35 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.mypetstore.cart.CartMapper;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
 @EnabledIfEnvironmentVariable(named = "PETSTORE_ORDER_REAL_DB", matches = "true")
+@Import(OrderFaultConfiguration.class)
 class ClientOrderMySqlTest {
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
     private static final Pattern CONFIRMATION = Pattern.compile("name=\"confirmationId\" value=\"([^\"]+)\"");
+    private static final Pattern LIST_ROW = Pattern.compile("data-order-id=\"([0-9]+)\"");
+    private static final String SNAPSHOT_COVER = "images/products/K9-RTV-11/1.jpg";
 
     @Autowired
     private JdbcTemplate database;
@@ -49,6 +65,15 @@ class ClientOrderMySqlTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private CheckoutService checkout;
+
+    @Autowired
+    private OrderCreateService creation;
+
+    @Autowired
+    private OrderFaultConfiguration.AfterWriteFault writeFault;
 
     @Value("${local.server.port}")
     private int appPort;
@@ -101,9 +126,9 @@ class ClientOrderMySqlTest {
             includes(page, "¥65.00");
             includes(page, "¥18.00");
             includes(page, "结算客户甲");
-            includes(page, "下单尚未开放");
+            includes(page, "提交订单");
             assertFalse(page.body().contains("乙的垫子"));
-            assertFalse(page.body().contains("action=\"/orders/create\""));
+            includes(page, "action=\"/orders/create\"");
             String firstId = field(page, CONFIRMATION);
 
             var otherPage = get(otherCustomer, "/checkout");
@@ -116,7 +141,7 @@ class ClientOrderMySqlTest {
             var reopened = get(client, "/checkout");
             assertCheckout(reopened, 200, 3, "83.00");
             assertFalse(firstId.equals(field(reopened, CONFIRMATION)), "Reopening must generate a new ID");
-            assertEquals(403, post(client, "/orders/create", "_csrf=" + encode(field(reopened, CSRF))).statusCode());
+            assertEquals(400, post(client, "/orders/create", "_csrf=" + encode(field(reopened, CSRF))).statusCode());
             assertEquals(before, snapshot(category));
 
             assertEquals(1, database.update("UPDATE product SET price = ?, version = version + 1 WHERE id = ?",
@@ -200,6 +225,499 @@ class ClientOrderMySqlTest {
         assertEquals(before, snapshot(category));
     }
 
+    @Test
+    void createsOneOrderWithTwoSnapshotLinesAndOnlyTheOwnerCanReadThem() throws Exception {
+        var fixture = createCheckoutCart();
+        Account other = createAccount("other-order-" + fixture.key(), "另一订单客户");
+        addFixtureLine(other, fixture.productB(), 3, 0);
+        var before = snapshot(fixture.category());
+        try (var buyer = newClient(); var stranger = newClient()) {
+            signInViaCheckout(buyer, fixture.user());
+            signInViaCheckout(stranger, other);
+            var confirmation = get(buyer, "/checkout");
+            assertCheckout(confirmation, 200, 3, "83.00");
+            assertEquals(before, snapshot(fixture.category()));
+            String tamperedForm = orderForm(confirmation) + "&userId=" + other.id()
+                    + "&role=ADMIN&status=PAID&totalAmount=0.01&unitPrice=0.01&quantity=99";
+            String detailPath = createdLocation(post(buyer, "/orders/create", tamperedForm));
+            long orderId = Long.parseLong(detailPath.substring("/orders/detail?id=".length()));
+
+            var result = database.queryForMap("SELECT * FROM sales_order WHERE id = ?", orderId);
+            assertEquals(fixture.user().id(), result.get("user_id"));
+            String orderNo = (String) result.get("order_no");
+            assertTrue(orderNo.matches("PS[0-9a-f]{32}"));
+            assertEquals("PENDING_PAYMENT", result.get("status"));
+            assertEquals(new BigDecimal("83.00"), result.get("total_amount"));
+            assertEquals("验收<收货人>", result.get("receiver_name"));
+            assertEquals("010-1234", result.get("receiver_phone"));
+            assertEquals("验收地址", result.get("receiver_address"));
+            assertEquals(result.get("created_at"), result.get("updated_at"));
+            assertEquals(0, assertInstanceOf(LocalDateTime.class, result.get("created_at")).getNano());
+            for (String field : List.of("payment_method", "payment_no", "paid_at", "cancelled_at", "shipped_at", "completed_at")) {
+                assertNull(result.get(field));
+            }
+
+            var bought = database.queryForList("SELECT * FROM sales_order_item WHERE order_id = ? ORDER BY id", orderId);
+            assertEquals(2, bought.size());
+            var itemA = bought.getFirst();
+            var itemB = bought.getLast();
+            assertEquals(fixture.productA(), itemA.get("product_id"));
+            assertEquals("ORDER-A-" + fixture.key(), itemA.get("sku_snapshot"));
+            assertEquals("示例用品 <甲>", itemA.get("product_name_snapshot"));
+            assertEquals(SNAPSHOT_COVER, itemA.get("cover_image_snapshot"));
+            assertEquals(new BigDecimal("32.50"), itemA.get("unit_price"));
+            assertEquals(2, itemA.get("quantity"));
+            assertEquals(new BigDecimal("65.00"), itemA.get("line_amount"));
+            assertEquals(fixture.productB(), itemB.get("product_id"));
+            assertEquals(new BigDecimal("18.00"), itemB.get("unit_price"));
+            assertEquals(1, itemB.get("quantity"));
+            assertEquals(new BigDecimal("18.00"), itemB.get("line_amount"));
+            assertStock(fixture, "10:8", "7:4");
+            var after = snapshot(fixture.category());
+            assertEquals(1, after.orders().size() - before.orders().size());
+            assertEquals(2, after.orderItems().size() - before.orderItems().size());
+            assertEquals(before.cartItems().stream().filter(row -> row.get("user_id").equals(other.id())).toList(),
+                    after.cartItems());
+            assertEquals(0, countCart(fixture.user()));
+            assertEquals(409, post(buyer, "/orders/create", tamperedForm).statusCode());
+            assertEquals(after, snapshot(fixture.category()));
+
+            var owned = get(buyer, detailPath);
+            assertEquals(200, owned.statusCode());
+            includes(owned, "模拟支付尚未开放");
+            includes(owned, "验收&lt;收货人&gt;");
+            includes(owned, "示例用品 &lt;甲&gt;");
+            includes(owned, "/" + SNAPSHOT_COVER);
+            includes(owned, "¥83.00");
+            var ownedList = get(buyer, "/orders");
+            assertEquals(List.of(orderId), listedIds(ownedList));
+            includes(ownedList, orderNo);
+
+            var forbidden = get(stranger, detailPath);
+            assertEquals(403, forbidden.statusCode());
+            assertEquals(forbidden.body(), get(stranger, "/orders/detail?id=" + Long.MAX_VALUE).body());
+            assertFalse(forbidden.body().contains(orderNo));
+            assertEquals(List.of(), listedIds(get(stranger, "/orders?orderNo=" + encode(orderNo))));
+
+            assertEquals(1, database.update("""
+                    UPDATE product SET name = '更新后的商品', price = 36.50, cover_image = 'images/logo.png',
+                    status = 'DRAFT', version = version + 1 WHERE id = ?
+                    """, fixture.productA()));
+            var history = get(buyer, detailPath);
+            assertEquals(200, history.statusCode());
+            includes(history, "示例用品 &lt;甲&gt;");
+            includes(history, "/" + SNAPSHOT_COVER);
+            for (String amount : List.of("¥32.50", "¥65.00", "¥18.00", "¥83.00")) {
+                includes(history, amount);
+            }
+            assertFalse(history.body().contains("更新后的商品") || history.body().contains("¥36.50"));
+            assertEquals(bought, database.queryForList("SELECT * FROM sales_order_item WHERE order_id = ? ORDER BY id", orderId));
+            assertEquals(result, database.queryForMap("SELECT * FROM sales_order WHERE id = ?", orderId));
+        }
+        System.out.println("MySQL order creation: 1 pending order, 2 snapshot lines, total 83.00, product stocks/versions 12:7 -> 10:8 and 8:3 -> 7:4, buyer cart empty.");
+    }
+
+    @Test
+    void invalidShippingAndCsrfLeaveAllBusinessTablesUnchanged() throws Exception {
+        var fixture = createCheckoutCart();
+        var before = snapshot(fixture.category());
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            var confirmation = get(client, "/checkout");
+            String valid = orderForm(confirmation);
+            for (String body : List.of(orderForm(confirmation, "", "010-1234", "课程地址"),
+                    orderForm(confirmation, "名".repeat(51), "1".repeat(31), "址".repeat(256)),
+                    valid + "&receiverPhone=duplicate")) {
+                var failure = post(client, "/orders/create", body);
+                assertEquals(400, failure.statusCode());
+                assertEquals(field(confirmation, CONFIRMATION), field(failure, CONFIRMATION));
+                assertEquals(before, snapshot(fixture.category()));
+            }
+            assertEquals(403, post(client, "/orders/create", valid.substring(valid.indexOf('&') + 1)).statusCode());
+            assertEquals(403, post(client, "/orders/create", "_csrf=wrong" + valid.substring(valid.indexOf('&'))).statusCode());
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @Test
+    void neitherReopenedCheckoutNorReloginCanLendItsConfirmationToAnOldForm() throws Exception {
+        var fixture = createCheckoutCart();
+        var before = snapshot(fixture.category());
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            var old = get(client, "/checkout");
+            var reopened = get(client, "/checkout");
+            var stale = post(client, "/orders/create", orderForm(old));
+            assertRefreshedConfirmation(old, stale);
+            assertFalse(field(reopened, CONFIRMATION).equals(field(stale, CONFIRMATION)));
+            assertEquals(before, snapshot(fixture.category()));
+
+            assertEquals(302, post(client, "/logout", "_csrf=" + encode(field(stale, CSRF))).statusCode());
+            signInViaCheckout(client, fixture.user());
+            String newCsrf = field(get(client, "/cart"), CSRF);
+            String expiredId = orderForm(stale).substring(orderForm(stale).indexOf('&'));
+            assertRefreshedConfirmation(stale, post(client, "/orders/create", "_csrf=" + encode(newCsrf) + expiredId));
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @Test
+    void differentUnitPricesWithTheSameTotalRequireExplicitReconfirmation() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            var confirmation = get(client, "/checkout");
+            assertCheckout(confirmation, 200, 3, "83.00");
+            changePrice(fixture.productA(), "31.50");
+            changePrice(fixture.productB(), "20.00");
+            var before = snapshot(fixture.category());
+
+            var rejected = post(client, "/orders/create", orderForm(confirmation));
+            assertRefreshedConfirmation(confirmation, rejected);
+            includes(rejected, "¥31.50");
+            includes(rejected, "¥20.00");
+            includes(rejected, "data-checkout-total=\"true\">¥83.00");
+            assertEquals(before, snapshot(fixture.category()));
+            createdLocation(post(client, "/orders/create", orderForm(rejected)));
+            assertEquals(0, countCart(fixture.user()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quantity", "add", "remove", "replace"})
+    void anotherSessionsCartWriteInvalidatesTheConfirmedCart(String operation) throws Exception {
+        var fixture = createCheckoutCart();
+        try (var buyer = newClient(); var editor = newClient()) {
+            signInViaCheckout(buyer, fixture.user());
+            signInViaCheckout(editor, fixture.user());
+            var old = get(buyer, "/checkout");
+            String csrf = encode(field(get(editor, "/cart"), CSRF));
+            long itemId = database.queryForObject("SELECT id FROM cart_item WHERE user_id = ? AND product_id = ?",
+                    Long.class, fixture.user().id(), fixture.productA());
+            String item = "_csrf=" + csrf + "&version=0&itemId=" + itemId;
+            if ("quantity".equals(operation)) {
+                assertEquals(303, post(editor, "/cart/items/update", item + "&quantity=3").statusCode());
+            } else if ("add".equals(operation)) {
+                long extra = createProduct(fixture.category(), "EXTRA-" + fixture.key(), "增购验收商品", "5.00", 12, "ON_SALE");
+                assertEquals(303, post(editor, "/cart/items/add", addForm(csrf, extra, 1)).statusCode());
+            } else {
+                assertEquals(303, post(editor, "/cart/items/remove", item).statusCode());
+                if ("replace".equals(operation)) {
+                    assertEquals(303, post(editor, "/cart/items/add", addForm(csrf, fixture.productA(), 2)).statusCode());
+                }
+            }
+            var afterEdit = snapshot(fixture.category());
+            assertRefreshedConfirmation(old, post(buyer, "/orders/create", orderForm(old)));
+            assertEquals(afterEdit, snapshot(fixture.category()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void lockedStockOrSaleStateRejectionLeavesAllRowsAndClearsTheSubmittedConfirmation(boolean offShelf) throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            var confirmation = get(client, "/checkout");
+            if (offShelf) {
+                assertEquals(1, database.update("UPDATE product SET status = 'DRAFT', version = version + 1 WHERE id = ?",
+                        fixture.productA()));
+            } else {
+                assertEquals(1, database.update("UPDATE product SET stock = 1, version = version + 1 WHERE id = ?", fixture.productA()));
+            }
+            var before = snapshot(fixture.category());
+            var rejected = post(client, "/orders/create", orderForm(confirmation));
+            assertCheckout(rejected, 422, 3, "83.00");
+            includes(rejected, "示例用品 &lt;甲&gt;");
+            includes(rejected, offShelf ? "已下架" : "库存不足，当前可用 1 件");
+            includes(rejected, "全部商品小计（含不可结算条目）");
+            includes(rejected, "验收&lt;收货人&gt;");
+            assertCheckout(post(client, "/orders/create", orderForm(confirmation)), 409, 3, "83.00");
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WritePoint.class)
+    void anExceptionAfterSuccessfulJdbcWritesRollsBackTheEntireOrder(WritePoint point) throws Exception {
+        var fixture = createCheckoutCart();
+        var confirmation = checkout.prepare(fixture.user().id()).confirmation();
+        try (var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            var before = snapshot(fixture.category(), reader);
+            writeFault.arm(point.mapper, point.method, point.occurrence);
+            try {
+                var failure = assertThrows(RuntimeException.class, () -> creation.create(fixture.user().id(), confirmation,
+                        new ShippingInput("事务验收", "010-1234", "测试地址")));
+                assertInstanceOf(OrderFaultConfiguration.InjectedWriteFailure.class,
+                        NestedExceptionUtils.getMostSpecificCause(failure));
+            } finally {
+                writeFault.clear();
+            }
+            assertEquals(before, snapshot(fixture.category(), reader));
+        }
+        System.out.printf("MySQL order rollback: %s executed before injected failure, independent connection saw unchanged order, items, stock, versions and cart.%n", point);
+    }
+
+    @Test
+    void listsFiveStoredStatesWithExactOrderNumberAndStableServerPagination() throws Exception {
+        var fixture = createCheckoutCart();
+        var other = createAccount("order-list-other-" + fixture.key(), "历史订单其他客户");
+        var time = LocalDateTime.of(2026, 10, 1, 9, 0);
+        List<Long> sameTime = new ArrayList<>();
+        List<String> numbers = new ArrayList<>();
+        for (var orderStatus : OrderStatus.values()) {
+            String number = "HIST-" + fixture.key() + "-" + orderStatus.name();
+            sameTime.add(historyOrder(fixture.user(), fixture.productA(), number, orderStatus, time));
+            numbers.add(number);
+        }
+        for (int i = 0; i < 6; i++) {
+            sameTime.add(historyOrder(fixture.user(), fixture.productA(), "HIST-" + fixture.key() + "-" + i,
+                    OrderStatus.PENDING_PAYMENT, time));
+        }
+        long older = historyOrder(fixture.user(), fixture.productA(), "HIST-OLD-" + fixture.key(),
+                OrderStatus.PENDING_PAYMENT, time.minusDays(1));
+        long anotherAccountOrder = historyOrder(other, fixture.productA(), "HIST-OTHER-" + fixture.key(),
+                OrderStatus.PENDING_PAYMENT, time.plusDays(1));
+        var sorted = new ArrayList<>(sameTime.reversed());
+        sorted.add(older);
+        var stateLabels = List.of("待支付", "待发货", "已发货", "已完成", "已取消");
+
+        try (var client = newClient(); var another = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            signInViaCheckout(another, other);
+            var first = get(client, "/orders?page=-3&userId=" + other.id());
+            assertEquals(sorted.subList(0, 10), listedIds(first));
+            includes(first, "data-order-count=\"12\"");
+            includes(first, "data-page=\"1\"");
+            includes(first, "data-page-size=\"10\"");
+            assertEquals(sorted.subList(10, 12), listedIds(get(client, "/orders?page=2")));
+            assertEquals(sorted, listedIds(get(client, "/orders?pageSize=50")));
+            assertEquals(List.of(anotherAccountOrder), listedIds(get(another, "/orders")));
+
+            for (var orderStatus : OrderStatus.values()) {
+                int index = orderStatus.ordinal();
+                String number = numbers.get(index);
+                String base = "/orders?status=" + orderStatus.name();
+                var filtered = get(client, base);
+                int expectedCount = orderStatus == OrderStatus.PENDING_PAYMENT ? 8 : 1;
+                assertEquals(expectedCount, listedIds(filtered).size());
+                includes(filtered, ">" + stateLabels.get(index) + "</td>");
+                var exact = get(client, base + "&orderNo=" + encode("　" + number + "　"));
+                assertEquals(List.of(sameTime.get(index)), listedIds(exact));
+                assertEquals(List.of(), listedIds(get(client, base + "&orderNo=" + encode(number.substring(0, 8)))));
+            }
+
+            var beyond = get(client, "/orders?status=PAID&orderNo=" + numbers.get(1) + "&page=2147483647&pageSize=1");
+            assertEquals(List.of(), listedIds(beyond));
+            includes(beyond, "该页超出结果范围");
+            includes(beyond, "status=PAID&amp;orderNo=" + numbers.get(1) + "&amp;page=1&amp;pageSize=1");
+            var pending = get(client, "/orders?status=PENDING_PAYMENT&pageSize=2");
+            includes(pending, "status=PENDING_PAYMENT&amp;orderNo=&amp;page=2&amp;pageSize=2");
+            var missing = get(client, "/orders?status=CANCELLED&orderNo=" + numbers.getFirst());
+            assertEquals(List.of(), listedIds(missing));
+            includes(missing, "清空筛选");
+            includes(missing, "继续选购");
+
+            var paid = get(client, "/orders/detail?id=" + sameTime.get(1));
+            assertEquals(200, paid.statusCode());
+            for (String text : List.of("待发货", "已模拟支付", "教学模拟支付", "MOCK-" + numbers.get(1),
+                    "2026-10-01 09:01:00")) {
+                includes(paid, text);
+            }
+            var shipped = get(client, "/orders/detail?id=" + sameTime.get(2));
+            includes(shipped, "发货时间");
+            includes(shipped, "2026-10-01 09:02:00");
+            var completed = get(client, "/orders/detail?id=" + sameTime.get(3));
+            includes(completed, "完成时间");
+            includes(completed, "2026-10-01 09:03:00");
+            var cancelled = get(client, "/orders/detail?id=" + sameTime.get(4));
+            includes(cancelled, "订单总额");
+            includes(cancelled, "取消时间");
+            includes(cancelled, "2026-10-01 09:01:00");
+            assertFalse(cancelled.body().contains("教学模拟支付"));
+        }
+    }
+
+    @Test
+    void simultaneousOrdersFromIndependentSessionsWaitOnTheUserAndOnlyOneCommits() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var first = newClient(); var second = newClient(); var coordinator = dataSource.getConnection()) {
+            signInViaCheckout(first, fixture.user());
+            signInViaCheckout(second, fixture.user());
+            var pageA = get(first, "/checkout");
+            var pageB = get(second, "/checkout");
+            long owner = lockUserRow(coordinator, fixture.user().id());
+            var before = snapshot(fixture.category());
+            var pendingA = first.sendAsync(formRequest("/orders/create", orderForm(pageA)), HttpResponse.BodyHandlers.ofString());
+            var pendingB = second.sendAsync(formRequest("/orders/create", orderForm(pageB)), HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(fixture.user().id(), owner, 2);
+            assertFalse(pendingA.isDone());
+            assertFalse(pendingB.isDone());
+            assertEquals(before, snapshot(fixture.category()));
+            coordinator.commit();
+
+            var resultA = pendingA.get(8, TimeUnit.SECONDS);
+            var resultB = pendingB.get(8, TimeUnit.SECONDS);
+            var created = resultA.statusCode() == 303 ? resultA : resultB;
+            var rejected = created == resultA ? resultB : resultA;
+            createdLocation(created);
+            assertCheckout(rejected, 409, 0, "0.00");
+            includes(rejected, "购物车或价格已变化");
+            includes(rejected, "购物车为空");
+            var after = snapshot(fixture.category());
+            assertEquals(1, after.orders().size() - before.orders().size());
+            assertEquals(2, after.orderItems().size() - before.orderItems().size());
+            assertEquals(0, countCart(fixture.user()));
+            assertStock(fixture, "10:8", "7:4");
+            System.out.printf("MySQL order concurrency: two transactions and threads waited on the same user PK, HTTP %d/%d, one order, two lines, cart empty, stock/version 10:8 and 7:4.%n",
+                    resultA.statusCode(), resultB.statusCode());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void orderAndCartAddSerializeWithoutDeletingTheLaterSku(boolean addQueuesFirst) throws Exception {
+        var fixture = createCheckoutCart();
+        long extra = createProduct(fixture.category(), "RACE-" + fixture.key(), "并发增购用品", "5.00", 9, "ON_SALE");
+        try (var buyer = newClient(); var editor = newClient(); var coordinator = dataSource.getConnection()) {
+            signInViaCheckout(buyer, fixture.user());
+            signInViaCheckout(editor, fixture.user());
+            var page = get(buyer, "/checkout");
+            String token = encode(field(get(editor, "/cart"), CSRF));
+            var add = formRequest("/cart/items/add", addForm(token, extra, 1));
+            var order = formRequest("/orders/create", orderForm(page));
+            long owner = lockUserRow(coordinator, fixture.user().id());
+            var before = snapshot(fixture.category());
+
+            var queuedFirst = addQueuesFirst ? editor.sendAsync(add, HttpResponse.BodyHandlers.ofString())
+                    : buyer.sendAsync(order, HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(fixture.user().id(), owner, 1);
+            var queuedSecond = addQueuesFirst ? buyer.sendAsync(order, HttpResponse.BodyHandlers.ofString())
+                    : editor.sendAsync(add, HttpResponse.BodyHandlers.ofString());
+            awaitUserRowWait(fixture.user().id(), owner, 2);
+            assertFalse(queuedFirst.isDone());
+            assertFalse(queuedSecond.isDone());
+            assertEquals(before, snapshot(fixture.category()));
+            coordinator.commit();
+
+            var responseFirst = queuedFirst.get(8, TimeUnit.SECONDS);
+            var responseSecond = queuedSecond.get(8, TimeUnit.SECONDS);
+            var addResponse = addQueuesFirst ? responseFirst : responseSecond;
+            var orderResponse = addQueuesFirst ? responseSecond : responseFirst;
+            assertEquals(303, addResponse.statusCode());
+            var after = snapshot(fixture.category());
+            assertEquals(1, database.queryForObject("SELECT quantity FROM cart_item WHERE user_id = ? AND product_id = ?",
+                    Integer.class, fixture.user().id(), extra));
+            assertEquals(before.products().getLast(), after.products().getLast());
+            if (addQueuesFirst) {
+                assertRefreshedConfirmation(page, orderResponse);
+                includes(orderResponse, "并发增购用品");
+                assertEquals(3, countCart(fixture.user()));
+                assertEquals(before.orders(), after.orders());
+                assertEquals(before.orderItems(), after.orderItems());
+                assertEquals(before.products(), after.products());
+            } else {
+                createdLocation(orderResponse);
+                assertEquals(1, countCart(fixture.user()));
+                assertEquals(1, after.orders().size() - before.orders().size());
+                assertEquals(2, after.orderItems().size() - before.orderItems().size());
+                assertStock(fixture, "10:8", "7:4");
+            }
+            System.out.printf("MySQL order/add concurrency: two transactions and threads waited on the same user PK, queued %s first, add=%d order=%d, added SKU retained, cart rows=%d.%n",
+                    addQueuesFirst ? "add" : "order", addResponse.statusCode(), orderResponse.statusCode(), countCart(fixture.user()));
+        }
+    }
+
+    private CartFixture createCheckoutCart() {
+        String key = fixtureKey();
+        Account user = createAccount("create-order-" + key, "下单验收客户");
+        long category = createCategory(key);
+        long productA = createProduct(category, "ORDER-A-" + key, "示例用品 <甲>", "32.50", 12, "ON_SALE");
+        long productB = createProduct(category, "ORDER-B-" + key, "示例用品乙", "18.00", 8, "ON_SALE");
+        assertEquals(1, database.update("UPDATE product SET cover_image = ? WHERE id = ?", SNAPSHOT_COVER, productA));
+        assertEquals(1, database.update("UPDATE product SET version = 3 WHERE id = ?", productB));
+        addFixtureLine(user, productA, 2, 0);
+        addFixtureLine(user, productB, 1, 0);
+        return new CartFixture(key, user, category, productA, productB);
+    }
+
+    private long historyOrder(Account user, long productId, String number, OrderStatus state, LocalDateTime createdAt) {
+        boolean shipped = state == OrderStatus.SHIPPED || state == OrderStatus.COMPLETED;
+        boolean paid = state == OrderStatus.PAID || shipped;
+        long orderId = insert("""
+                INSERT INTO sales_order (user_id, order_no, status, total_amount, receiver_name, receiver_phone,
+                    receiver_address, created_at, updated_at, payment_method, payment_no, paid_at, cancelled_at, shipped_at, completed_at)
+                VALUES (?, ?, ?, 10.00, '历史验收', '010-1234', '测试地址', ?, ?, ?, ?, ?, ?, ?, ?)
+                """, user.id(), number, state.name(), createdAt, createdAt, paid ? "MOCK" : null,
+                paid ? "MOCK-" + number : null, paid ? createdAt.plusMinutes(1) : null,
+                state == OrderStatus.CANCELLED ? createdAt.plusMinutes(1) : null,
+                shipped ? createdAt.plusMinutes(2) : null, state == OrderStatus.COMPLETED ? createdAt.plusMinutes(3) : null);
+        assertEquals(1, database.update("""
+                INSERT INTO sales_order_item (order_id, product_id, sku_snapshot, product_name_snapshot,
+                    cover_image_snapshot, quantity, unit_price, line_amount)
+                VALUES (?, ?, 'HISTORY-SKU', '历史商品快照', 'images/logo.png', 1, 10.00, 10.00)
+                """, orderId, productId));
+        return orderId;
+    }
+
+    private static long lockUserRow(Connection connection, long userId) throws Exception {
+        connection.setAutoCommit(false);
+        try (var lock = connection.prepareStatement("SELECT CONNECTION_ID() FROM store_user WHERE id = ? FOR UPDATE")) {
+            lock.setLong(1, userId);
+            try (var result = lock.executeQuery()) {
+                assertTrue(result.next());
+                return result.getLong(1);
+            }
+        }
+    }
+
+    private void awaitUserRowWait(long userId, long connectionId, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            var waiting = database.queryForObject("""
+                    SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID), COUNT(DISTINCT w.REQUESTING_THREAD_ID)
+                    FROM performance_schema.data_lock_waits w
+                    JOIN performance_schema.data_locks requested
+                      ON requested.ENGINE = w.ENGINE AND requested.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                    JOIN performance_schema.data_locks held
+                      ON held.ENGINE = w.ENGINE AND held.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                    JOIN performance_schema.threads blocker ON blocker.THREAD_ID = w.BLOCKING_THREAD_ID
+                    WHERE requested.OBJECT_SCHEMA = DATABASE()
+                      AND requested.OBJECT_NAME = 'store_user' AND requested.INDEX_NAME = 'PRIMARY'
+                      AND requested.LOCK_TYPE = 'RECORD' AND requested.LOCK_STATUS = 'WAITING'
+                      AND requested.LOCK_MODE = 'X,REC_NOT_GAP' AND requested.LOCK_DATA = ?
+                      AND held.OBJECT_SCHEMA = requested.OBJECT_SCHEMA AND held.OBJECT_NAME = requested.OBJECT_NAME
+                      AND held.INDEX_NAME = requested.INDEX_NAME AND held.LOCK_DATA = requested.LOCK_DATA
+                      AND held.LOCK_TYPE = 'RECORD' AND held.LOCK_STATUS = 'GRANTED' AND held.LOCK_MODE = 'X,REC_NOT_GAP'
+                      AND w.REQUESTING_ENGINE_TRANSACTION_ID <> w.BLOCKING_ENGINE_TRANSACTION_ID
+                      AND w.REQUESTING_THREAD_ID <> w.BLOCKING_THREAD_ID
+                      AND blocker.PROCESSLIST_ID = ?
+                    """, (row, number) -> List.of(row.getInt(1), row.getInt(2)), Long.toString(userId), connectionId);
+            if (List.of(expected, expected).equals(waiting)) {
+                return;
+            }
+            Thread.sleep(35);
+        }
+        throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on the same user PK.");
+    }
+
+    private long countCart(Account user) {
+        return database.queryForObject("SELECT COUNT(*) FROM cart_item WHERE user_id = ?", Long.class, user.id());
+    }
+
+    private void assertStock(CartFixture fixture, String expectedA, String expectedB) {
+        assertEquals(List.of(expectedA, expectedB), database.queryForList("""
+                SELECT CONCAT(stock, ':', version) FROM product WHERE id IN (?, ?) ORDER BY id
+                """, String.class, fixture.productA(), fixture.productB()));
+    }
+
+    private void changePrice(long id, String price) {
+        assertEquals(1, database.update("UPDATE product SET price = ?, version = version + 1 WHERE id = ?",
+                new BigDecimal(price), id));
+    }
+
     private static String fixtureKey() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
@@ -243,6 +761,10 @@ class ClientOrderMySqlTest {
     }
 
     private BusinessSnapshot snapshot(long category) {
+        return snapshot(category, database);
+    }
+
+    private static BusinessSnapshot snapshot(long category, JdbcTemplate database) {
         return new BusinessSnapshot(
                 database.queryForList("""
                         SELECT c.* FROM cart_item c JOIN product p ON p.id = c.product_id
@@ -275,9 +797,12 @@ class ClientOrderMySqlTest {
     }
 
     private HttpResponse<String> post(HttpClient client, String path, String form) throws Exception {
-        var request = request(path).header("Content-Type", "application/x-www-form-urlencoded")
+        return client.send(formRequest(path, form), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest formRequest(String path, String form) {
+        return request(path).header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(form)).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest.Builder request(String path) {
@@ -294,6 +819,38 @@ class ClientOrderMySqlTest {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
+    private static String orderForm(HttpResponse<String> page) {
+        return orderForm(page, " 验收<收货人> ", " 010-1234 ", " 验收地址 ");
+    }
+
+    private static String orderForm(HttpResponse<String> page, String name, String phone, String address) {
+        return "_csrf=" + encode(field(page, CSRF)) + "&confirmationId=" + encode(field(page, CONFIRMATION))
+                + "&receiverName=" + encode(name) + "&receiverPhone=" + encode(phone) + "&receiverAddress=" + encode(address);
+    }
+
+    private static String addForm(String csrf, long productId, int quantity) {
+        return "_csrf=" + csrf + "&productId=" + productId + "&quantity=" + quantity;
+    }
+
+    private static String createdLocation(HttpResponse<String> response) {
+        assertEquals(303, response.statusCode());
+        String location = response.headers().firstValue("Location").orElseThrow();
+        assertTrue(location.matches("/orders/detail\\?id=[1-9][0-9]*"));
+        return location;
+    }
+
+    private static List<Long> listedIds(HttpResponse<String> list) {
+        assertEquals(200, list.statusCode());
+        return LIST_ROW.matcher(list.body()).results().map(match -> Long.parseLong(match.group(1))).toList();
+    }
+
+    private static void assertRefreshedConfirmation(HttpResponse<String> stale, HttpResponse<String> refreshed) {
+        assertEquals(409, refreshed.statusCode());
+        assertFalse(field(stale, CONFIRMATION).equals(field(refreshed, CONFIRMATION)));
+        includes(refreshed, "重新确认");
+        includes(refreshed, "验收&lt;收货人&gt;");
+    }
+
     private static void assertCheckout(HttpResponse<String> response, int status, int quantity, String total) {
         assertEquals(status, response.statusCode());
         includes(response, "data-cart-count=\"true\">" + quantity + "</b>");
@@ -308,7 +865,26 @@ class ClientOrderMySqlTest {
     private record Account(long id, String username, String password) {
     }
 
+    private record CartFixture(String key, Account user, long category, long productA, long productB) {
+    }
+
     private record BusinessSnapshot(List<Map<String, Object>> cartItems, List<Map<String, Object>> products,
                                     List<Map<String, Object>> orders, List<Map<String, Object>> orderItems) {
+    }
+
+    private enum WritePoint {
+        ORDER_INSERT(OrderMapper.class, "insertPending", 1),
+        FIRST_STOCK_DEDUCTION(OrderProductMapper.class, "deductStock", 1),
+        LAST_CART_DELETE(CartMapper.class, "deleteItem", 2);
+
+        private final Class<?> mapper;
+        private final String method;
+        private final int occurrence;
+
+        WritePoint(Class<?> mapper, String method, int occurrence) {
+            this.mapper = mapper;
+            this.method = method;
+            this.occurrence = occurrence;
+        }
     }
 }

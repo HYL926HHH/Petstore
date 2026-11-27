@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 我的订单</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('orders', '', null)}"></header>
+    <main class="cart-main order-main" th:with="query=${results.query()}">
+        <h1>我的订单</h1>
+        <div class="cart-items">
+            <form class="order-search" th:action="@{/orders}" method="get" role="search" aria-label="查询本人订单">
+                <label>订单号
+                    <input type="search" name="orderNo" placeholder="输入完整订单号" th:value="${query.orderNo()}" />
+                </label>
+                <label>订单状态
+                    <select name="status">
+                        <option value="ALL" th:selected="${query.status() == 'ALL'}">全部</option>
+                        <option th:each="orderStatus : ${orderStatuses}" th:value="${orderStatus.name()}"
+                                th:selected="${query.status() == orderStatus.name()}" th:text="${orderStatus.label()}">状态</option>
+                    </select>
+                </label>
+                <input type="hidden" name="pageSize" th:value="${query.pageSize()}" />
+                <button class="home-primary" type="submit">查询订单</button>
+            </form>
+            <p class="order-result-count" th:attr="data-order-count=${results.total()},data-page=${query.page()},data-page-size=${query.pageSize()}"
+               th:text="|共 ${results.total()} 笔订单|">共 0 笔订单</p>
+            <div class="category-empty" th:if="${results.rows().isEmpty()}">
+                <p th:if="${query.page() > results.lastPage()}">该页超出结果范围。</p>
+                <p th:unless="${query.page() > results.lastPage()}">没有匹配的订单。</p>
+                <a th:if="${query.page() > results.lastPage()}"
+                   th:href="@{/orders(status=${query.status()},orderNo=${query.orderNo()},page=${results.lastPage()},pageSize=${query.pageSize()})}">返回有效页</a>
+                <a th:href="@{/orders}">清空筛选</a>
+                <a th:href="@{/category}">继续选购</a>
+            </div>
+            <div class="cart-table-wrap" role="region" aria-label="本人订单列表" tabindex="0" th:unless="${results.rows().isEmpty()}">
+                <table class="cart-table order-list">
+                    <thead><tr><th scope="col">订单号</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">订单总额</th></tr></thead>
+                    <tbody>
+                    <tr th:each="order : ${results.rows()}" th:attr="data-order-id=${order.id()}">
+                        <td><a th:href="@{/orders/detail(id=${order.id()})}" th:text="${order.orderNo()}">订单号</a></td>
+                        <td th:text="${order.status().label()}">待支付</td>
+                        <td th:text="${#temporals.format(order.createdAt(), 'yyyy-MM-dd HH:mm:ss')}">创建时间</td>
+                        <td th:text="${'¥' + #numbers.formatDecimal(order.totalAmount(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <nav class="category-pagination" th:unless="${results.rows().isEmpty()}" aria-label="订单分页">
+                <a th:if="${query.page() > 1}" rel="prev"
+                   th:href="@{/orders(status=${query.status()},orderNo=${query.orderNo()},page=${query.page() - 1},pageSize=${query.pageSize()})}">上一页</a>
+                <span aria-current="page" th:text="|第 ${query.page()} / ${results.lastPage()} 页|">第 1 页</span>
+                <a th:if="${query.page() < results.lastPage()}" rel="next"
+                   th:href="@{/orders(status=${query.status()},orderNo=${query.orderNo()},page=${query.page() + 1},pageSize=${query.pageSize()})}">下一页</a>
+            </nav>
+        </div>
+    </main>
+</div>
+</body>
+</html>

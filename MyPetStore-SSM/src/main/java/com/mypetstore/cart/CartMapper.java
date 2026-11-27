@@ -32,6 +32,15 @@ public interface CartMapper {
     long sumQuantity(@Param("userId") long userId);
 
     @Select("""
+            SELECT id AS itemId, product_id AS productId, quantity, version
+            FROM cart_item
+            WHERE user_id = #{userId}
+            ORDER BY id
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    List<CartItemStateRow> selectCheckoutItems(@Param("userId") long userId);
+
+    @Select("""
             SELECT stock, status FROM product WHERE id = #{productId} FOR SHARE
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

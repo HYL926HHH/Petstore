@@ -12,9 +12,10 @@
     <main class="cart-main">
         <a class="checkout-back" th:href="@{/cart}">返回购物车</a>
         <h1>结算确认</h1>
-        <div class="cart-layout" th:classappend="${checkout.lines().isEmpty()} ? 'checkout-empty'">
-            <div class="checkout-content" th:unless="${checkout.lines().isEmpty()}">
-                <section class="cart-items" aria-labelledby="checkout-items-title">
+        <p class="checkout-notice" role="alert" th:if="${checkoutNotice != null}" th:text="${checkoutNotice}">请重新确认。</p>
+        <div class="cart-layout" th:classappend="${checkout.lines().isEmpty() and shipping == null} ? 'checkout-empty'">
+            <div class="checkout-content" th:if="${!checkout.lines().isEmpty() or shipping != null}">
+                <section class="cart-items" aria-labelledby="checkout-items-title" th:unless="${checkout.lines().isEmpty()}">
                     <h2 id="checkout-items-title">确认商品</h2>
                     <div class="cart-table-wrap" role="region" aria-label="结算商品列表" tabindex="0">
                         <table class="cart-table checkout-table">
@@ -43,25 +44,16 @@
                         </table>
                     </div>
                 </section>
-                <section class="cart-items" th:if="${confirmationId != null}" aria-labelledby="checkout-shipping-title">
+                <section class="cart-items" th:if="${confirmationId != null or shipping != null}" aria-labelledby="checkout-shipping-title">
                     <h2 id="checkout-shipping-title">收货信息</h2>
-                    <input type="hidden" name="confirmationId" th:value="${confirmationId}" />
-                    <fieldset class="checkout-shipping" disabled="disabled" aria-labelledby="checkout-shipping-title"
-                              aria-describedby="checkout-submission-status">
-                        <div>
-                            <label for="receiver-name">收货人</label>
-                            <input id="receiver-name" name="receiverName" type="text" autocomplete="shipping name" required="required" />
-                        </div>
-                        <div>
-                            <label for="receiver-phone">联系电话</label>
-                            <input id="receiver-phone" name="receiverPhone" type="tel" autocomplete="shipping tel" required="required" />
-                        </div>
-                        <div class="checkout-address">
-                            <label for="receiver-address">详细地址</label>
-                            <textarea id="receiver-address" name="receiverAddress" rows="3" autocomplete="shipping street-address"
-                                      required="required"></textarea>
-                        </div>
-                    </fieldset>
+                    <form id="order-create-form" th:if="${confirmationId != null}" th:action="@{/orders/create}" method="post">
+                        <input type="hidden" name="confirmationId" th:value="${confirmationId}" />
+                        <fieldset th:replace="~{order/shipping :: fields(${shipping}, true)}"></fieldset>
+                        <button class="home-primary checkout-submit" type="submit">提交订单</button>
+                    </form>
+                    <th:block th:if="${confirmationId == null}">
+                        <fieldset th:replace="~{order/shipping :: fields(${shipping}, false)}"></fieldset>
+                    </th:block>
                 </section>
             </div>
             <aside class="cart-summary" aria-labelledby="checkout-summary-title">
@@ -69,13 +61,13 @@
                 <dl>
                     <div><dt>商品数量</dt><dd th:text="|${checkout.totalQuantity()} 件|">0 件</dd></div>
                     <div class="cart-payable">
-                        <dt th:text="${confirmationId != null ? '订单总额' : '商品合计'}">订单总额</dt>
+                        <dt th:text="${checkout.hasUnavailableLines() ? '全部商品小计（含不可结算条目）' :
+                                       (confirmationId != null ? '订单总额' : '商品合计')}">订单总额</dt>
                         <dd data-checkout-total="true"
                             th:text="${'¥' + #numbers.formatDecimal(checkout.total(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd>
                     </div>
                 </dl>
                 <p class="cart-unavailable" th:if="${checkout.problem() != null}" th:text="${checkout.problem()}">无法结算</p>
-                <p class="cart-checkout-status" id="checkout-submission-status" th:if="${confirmationId != null}">下单尚未开放</p>
             </aside>
         </div>
     </main>

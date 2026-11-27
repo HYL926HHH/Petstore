@@ -22,11 +22,12 @@ import com.mypetstore.web.DecimalFormInput;
 import com.mypetstore.web.TextInput;
 
 import static com.mypetstore.cart.CartRouteConfiguration.ADD_ITEM_PATH;
-import static com.mypetstore.cart.CartRouteConfiguration.REMOVE_ITEM_PATH;
-import static com.mypetstore.cart.CartRouteConfiguration.UPDATE_ITEM_PATH;
+import static com.mypetstore.order.OrderRouteConfiguration.DETAIL_PATH;
+import static com.mypetstore.order.OrderRouteConfiguration.ORDERS_PATH;
 
 final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
     private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
+    private static final String ORDER_DETAIL_TARGET = DETAIL_PATH + "?id=";
     private final List<ProtectedCustomerRoute> protectedRoutes;
 
     LoginReturnTargets(List<ProtectedCustomerRoute> protectedRoutes) {
@@ -57,7 +58,8 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException failure) {
         String path = appPath(request);
         if (request.getMethod().equals("GET") && protectedGet(path) != null) {
-            request.getSession().setAttribute(RETURN_TARGET, path);
+            String target = DETAIL_PATH.equals(path) ? orderDetailTarget(request.getParameterValues("id")) : path;
+            request.getSession().setAttribute(RETURN_TARGET, target);
         } else if (request.getMethod().equals("POST") && ADD_ITEM_PATH.equals(path)) {
             long productId = DecimalFormInput.parseNonNegativeLong(request.getParameterValues("productId")).orElse(0);
             if (productId > 0) {
@@ -65,7 +67,8 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
             } else {
                 clearReturnTarget(request);
             }
-        } else if (request.getMethod().equals("POST") && (UPDATE_ITEM_PATH.equals(path) || REMOVE_ITEM_PATH.equals(path))) {
+        } else if (request.getMethod().equals("POST") && protectedRoutes.stream()
+                .anyMatch(route -> route.method().equals(HttpMethod.POST) && route.path().equals(path))) {
             clearReturnTarget(request);
         }
         redirect(request, response, "/login");
@@ -79,7 +82,7 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
         if (session != null) {
             session.removeAttribute(RETURN_TARGET);
         }
-        ProtectedCustomerRoute route = protectedGet(target);
+        ProtectedCustomerRoute route = protectedGetForTarget(target);
         String destination = route != null && route.permits(authentication) ? target : publicTarget(target);
         redirect(request, response, destination == null ? "/main" : destination);
     }
@@ -103,6 +106,19 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
     private ProtectedCustomerRoute protectedGet(String path) {
         return protectedRoutes.stream().filter(route -> route.method().equals(HttpMethod.GET)
                 && route.path().equals(path)).findFirst().orElse(null);
+    }
+
+    private ProtectedCustomerRoute protectedGetForTarget(String target) {
+        if (target != null && target.startsWith(ORDER_DETAIL_TARGET)) {
+            String[] id = {target.substring(ORDER_DETAIL_TARGET.length())};
+            return target.equals(orderDetailTarget(id)) ? protectedGet(DETAIL_PATH) : null;
+        }
+        return protectedGet(target);
+    }
+
+    private static String orderDetailTarget(String[] ids) {
+        long id = DecimalFormInput.parseNonNegativeLong(ids).orElse(0);
+        return id > 0 ? ORDER_DETAIL_TARGET + id : ORDERS_PATH;
     }
 
     private static String publicTarget(String target) {

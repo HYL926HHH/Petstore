@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<fieldset class="checkout-shipping" th:fragment="fields(shipping, editable)" th:disabled="${!editable}"
+          th:with="name=${shipping?.receiverName()}, phone=${shipping?.receiverPhone()}, address=${shipping?.receiverAddress()}">
+    <legend class="checkout-shipping-title">配送信息</legend>
+    <div>
+        <label for="receiver-name">收货人</label>
+        <input id="receiver-name" name="receiverName" type="text" autocomplete="shipping name" required="required"
+               th:value="${name == null ? '' : name.value()}"
+               th:attr="aria-invalid=${name?.error() != null ? 'true' : null},aria-describedby=${name?.error() != null ? 'receiver-name-error' : null}" />
+        <p id="receiver-name-error" class="checkout-field-error" th:if="${name?.error() != null}" th:text="${name.error()}">字段有误</p>
+    </div>
+    <div>
+        <label for="receiver-phone">联系电话</label>
+        <input id="receiver-phone" name="receiverPhone" type="tel" autocomplete="shipping tel" required="required"
+               th:value="${phone == null ? '' : phone.value()}"
+               th:attr="aria-invalid=${phone?.error() != null ? 'true' : null},aria-describedby=${phone?.error() != null ? 'receiver-phone-error' : null}" />
+        <p id="receiver-phone-error" class="checkout-field-error" th:if="${phone?.error() != null}" th:text="${phone.error()}">字段有误</p>
+    </div>
+    <div class="checkout-address">
+        <label for="receiver-address">详细地址</label>
+        <textarea id="receiver-address" name="receiverAddress" rows="3" autocomplete="shipping street-address"
+                  required="required" th:text="${address == null ? '' : address.value()}"
+                  th:attr="aria-invalid=${address?.error() != null ? 'true' : null},aria-describedby=${address?.error() != null ? 'receiver-address-error' : null}"></textarea>
+        <p id="receiver-address-error" class="checkout-field-error" th:if="${address?.error() != null}" th:text="${address.error()}">字段有误</p>
+    </div>
+</fieldset>
+</body>
+</html>

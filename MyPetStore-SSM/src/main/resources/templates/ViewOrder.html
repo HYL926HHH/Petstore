@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 订单详情</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body>
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('orders', '', null)}"></header>
+    <main class="cart-main order-main" th:with="order=${details.order()},timeFormat='yyyy-MM-dd HH:mm:ss'">
+        <a class="checkout-back" th:href="@{/orders}">返回我的订单</a>
+        <h1>订单详情</h1>
+        <div class="cart-layout">
+            <div class="checkout-content">
+                <section class="cart-items" aria-labelledby="order-items-title">
+                    <h2 id="order-items-title">商品明细</h2>
+                    <div class="cart-table-wrap" role="region" aria-label="订单商品明细" tabindex="0">
+                        <table class="cart-table checkout-table">
+                            <thead><tr><th scope="col">商品</th><th scope="col">成交单价</th><th scope="col">数量</th><th scope="col">小计</th></tr></thead>
+                            <tbody>
+                            <tr th:each="line : ${details.lines()}" th:with="item=${line.item()}">
+                                <td>
+                                    <div class="cart-product">
+                                        <img th:src="@{${line.imagePath()}}" alt=""
+                                             th:classappend="${line.imagePath() == '/images/logo.png'} ? 'is-placeholder'" />
+                                        <div>
+                                            <span class="checkout-product-name" th:text="${item.name()}">商品快照名称</span>
+                                            <small th:text="${item.sku()}">SKU</small>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td th:text="${'¥' + #numbers.formatDecimal(item.unitPrice(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                                <td th:text="${item.quantity()}">0</td>
+                                <td th:text="${'¥' + #numbers.formatDecimal(item.lineAmount(), 1, 'NONE', 2, 'POINT')}">¥0.00</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                <section class="cart-items" aria-labelledby="order-shipping-title">
+                    <h2 id="order-shipping-title">收货信息</h2>
+                    <dl class="order-shipping-info">
+                        <div><dt>收货人</dt><dd th:text="${order.receiverName()}">收货人</dd></div>
+                        <div><dt>联系电话</dt><dd th:text="${order.receiverPhone()}">电话</dd></div>
+                        <div><dt>详细地址</dt><dd th:text="${order.receiverAddress()}">地址</dd></div>
+                    </dl>
+                </section>
+            </div>
+            <aside class="cart-summary" aria-labelledby="order-summary-title">
+                <h2 id="order-summary-title">订单信息</h2>
+                <dl>
+                    <div><dt>订单号</dt><dd th:text="${order.orderNo()}">订单号</dd></div>
+                    <div><dt>状态</dt><dd th:text="${order.status().label()}">待支付</dd></div>
+                    <div><dt>创建时间</dt><dd th:text="${#temporals.format(order.createdAt(), timeFormat)}">创建时间</dd></div>
+                    <div th:if="${order.paymentMethod() == 'MOCK'}"><dt>支付方式</dt><dd>教学模拟支付</dd></div>
+                    <div th:if="${order.paymentNo() != null}"><dt>支付凭证</dt><dd th:text="${order.paymentNo()}">支付凭证</dd></div>
+                    <div th:if="${order.paidAt() != null}"><dt>支付时间</dt><dd th:text="${#temporals.format(order.paidAt(), timeFormat)}">支付时间</dd></div>
+                    <div th:if="${order.shippedAt() != null}"><dt>发货时间</dt><dd th:text="${#temporals.format(order.shippedAt(), timeFormat)}">发货时间</dd></div>
+                    <div th:if="${order.completedAt() != null}"><dt>完成时间</dt><dd th:text="${#temporals.format(order.completedAt(), timeFormat)}">完成时间</dd></div>
+                    <div th:if="${order.cancelledAt() != null}"><dt>取消时间</dt><dd th:text="${#temporals.format(order.cancelledAt(), timeFormat)}">取消时间</dd></div>
+                    <div class="cart-payable">
+                        <dt th:text="${order.amountLabel()}">订单总额</dt>
+                        <dd th:text="${'¥' + #numbers.formatDecimal(order.totalAmount(), 1, 'NONE', 2, 'POINT')}">¥0.00</dd>
+                    </div>
+                </dl>
+                <p class="cart-checkout-status" th:if="${order.status().name() == 'PENDING_PAYMENT'}">模拟支付尚未开放</p>
+            </aside>
+        </div>
+    </main>
+</div>
+</body>
+</html>

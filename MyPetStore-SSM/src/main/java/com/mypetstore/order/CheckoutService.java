@@ -37,23 +37,23 @@ public class CheckoutService {
     private Line toLine(CartItemRow row) {
         BigDecimal subtotal = row.price().multiply(BigDecimal.valueOf(row.quantity()));
         return new Line(row.itemId(), row.name(), images.resolve(row.coverImage()), row.quantity(), row.price(),
-                subtotal, lineProblem(row, subtotal));
+                subtotal, lineProblem(row.status(), row.stock(), row.quantity(), row.price(), subtotal));
     }
 
-    private static String lineProblem(CartItemRow row, BigDecimal subtotal) {
-        if (!"ON_SALE".equals(row.status())) {
+    static String lineProblem(String status, int stock, int quantity, BigDecimal price, BigDecimal subtotal) {
+        if (!"ON_SALE".equals(status)) {
             return "已下架";
         }
-        if (row.stock() == 0) {
+        if (stock == 0) {
             return "售罄";
         }
-        if (row.quantity() < 1 || row.quantity() > 99) {
+        if (quantity < 1 || quantity > 99) {
             return "数量须在 1–99 件之间";
         }
-        if (row.stock() < row.quantity()) {
-            return "库存不足，当前可用 " + row.stock() + " 件";
+        if (stock < quantity) {
+            return "库存不足，当前可用 " + stock + " 件";
         }
-        if (!OrderAmounts.isStorable(row.price()) || !OrderAmounts.isStorable(subtotal)) {
+        if (!OrderAmounts.isStorable(price) || !OrderAmounts.isStorable(subtotal)) {
             return "商品金额超出订单金额范围";
         }
         return null;
@@ -74,6 +74,9 @@ public class CheckoutService {
 
     public record Preparation(List<Line> lines, long totalQuantity, BigDecimal total, String problem,
                               CheckoutConfirmation confirmation) {
+        public boolean hasUnavailableLines() {
+            return lines.stream().anyMatch(line -> line.problem() != null);
+        }
     }
 
     public record Line(long itemId, String name, String imagePath, int quantity, BigDecimal unitPrice,

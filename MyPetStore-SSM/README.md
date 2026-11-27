@@ -9,7 +9,9 @@
 - `POST /cart/items/add` 支持从商品详情加购。同一账号重复加入同一商品时累加数量，成功后回到车页并定位该商品。 [购物车加购验收](docs/verification/2026-11-26-cart-add.md)
 - 购物车可保存绝对数量并移除条目。整车具备结算条件时，车页提供「去结算」入口。 [购物车改量与移除验收](docs/verification/2026-11-26-cart-edit.md)
 - 购物车三组真实 MySQL 并发、Chrome 和 Safari 持久化、应用重启及回归结果见[购物车联合验收](docs/verification/2026-11-26-cart-integration.md)。
-- `GET /checkout` 重新读取本人整车，展示当前单价、数量、小计与总额。有效确认绑定本次会话。确认页当前显示「下单尚未开放」。 [整车结算确认验收](docs/verification/2026-11-26-client-checkout.md)
+- `GET /checkout` 重新读取本人整车，展示当前单价、数量、小计与总额。页面确认绑定本人会话。 [整车结算确认验收](docs/verification/2026-11-26-client-checkout.md)
+- `POST /orders/create` 按已确认的整车和单价创建待支付订单。订单、明细、库存及版本、结算条目一起提交。
+- `GET /orders` 与 `GET /orders/detail?id=…` 提供本人订单列表、筛选分页和成交快照。待支付详情显示「模拟支付尚未开放」。 [下单和查询验收](docs/verification/2026-11-27-client-order-create-query.md)
 - 商品浏览联合验收见 [阶段4交付记录](docs/verification/2026-11-24-catalog-integration.md)。[Main](docs/verification/2026-11-23-catalog-main.md)、[Category](docs/verification/2026-11-23-catalog-category.md) 和 [Product](docs/verification/2026-11-23-catalog-product.md) 保留各阶段当时的实测记录。
 
 ## 技术与来源
@@ -38,7 +40,7 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | 变量 | 内容 |
 | --- | --- |
 | `PETSTORE_DB_URL` | 已确认的MySQL JDBC URL，数据库名为`MyPetStore` |
-| `PETSTORE_DB_USERNAME` | 对该课程库有查询、所需事务行锁和购物车写入权限的实际账号 |
+| `PETSTORE_DB_USERNAME` | 对该课程库有查询、所需事务行锁及购物车、订单和库存写入权限的实际账号 |
 | `PETSTORE_DB_PASSWORD` | 该账号的实际密码；从本机环境配置提供，不写入Git |
 
 `application.yaml`不自动读取`.env`。请在IDE运行配置或启动进程环境中设置以上变量；不要把密码放进命令参数、源码或验收截图。
@@ -64,6 +66,9 @@ cd "/Users/liurenjie/Desktop/软件开发架构平台/MyPetStore-SSM"
 | `POST /cart/items/add` | 需要有效 CSRF 和仍启用的 CUSTOMER。接受商品 ID 与本次加购数量，成功后 `303` 到购物车。 |
 | `POST /cart/items/update` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人条目 ID、绝对数量 `1–99` 和页面版本，成功后 `303 /cart`。 |
 | `POST /cart/items/remove` | 需要有效 CSRF 和仍启用的 CUSTOMER。提交本人条目 ID 和页面版本，成功后 `303 /cart`。 |
+| `POST /orders/create` | 需要有效 CSRF、仍启用的 CUSTOMER、本会话的 `confirmationId` 和收货信息。成功后 `303` 至新订单详情。整车或任一单价变化时返回 `409` 并提示重新确认。 |
+| `GET /orders` | 本人订单。支持 `status`（默认 `ALL`）、`orderNo`（完整订单号）、`page`（默认 1）、`pageSize`（默认 10，范围 1–50）。 |
+| `GET /orders/detail?id=…` | 本人成交快照。本人范围查无记录统一返回 `403`。 |
 | `POST /logout` | 要求有效 CSRF token、服务端身份以及数据库中仍启用的 CUSTOMER。成功时失效客户端 Session 并返回 `/main`。 |
 | 其他未登记请求 | 由安全配置默认拒绝。 |
 

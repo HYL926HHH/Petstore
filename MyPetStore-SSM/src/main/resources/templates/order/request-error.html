@@ -3,15 +3,20 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>结算确认暂时无法访问 | MyPetStore</title>
+    <title th:text="${errorTitle + ' | MyPetStore'}">订单请求失败 | MyPetStore</title>
     <link rel="stylesheet" th:href="@{/css/catalog.css}" />
 </head>
 <body>
 <main class="catalog-error">
-    <h1>结算确认暂时无法访问</h1>
-    <p>请稍后重试。</p>
-    <a class="home-primary" th:href="@{/checkout}">重新打开结算</a>
-    <a th:href="@{/cart}">返回购物车</a>
+    <h1 th:text="${errorTitle}">订单请求失败</h1>
+    <p th:text="${errorProblem}">请稍后重试。</p>
+    <a th:if="${orderLookup == true}" class="home-primary" th:href="@{/orders}">返回我的订单</a>
+    <a th:unless="${orderLookup == true}" class="home-primary" th:href="@{/checkout}">重新打开结算</a>
+    <a th:unless="${orderLookup == true}" th:href="@{/cart}">返回购物车</a>
+    <section class="order-error-shipping" th:if="${shipping != null}" aria-labelledby="order-error-shipping-title">
+        <h2 id="order-error-shipping-title">本次填写的收货信息</h2>
+        <fieldset th:replace="~{order/shipping :: fields(${shipping}, false)}"></fieldset>
+    </section>
 </main>
 </body>
 </html>
