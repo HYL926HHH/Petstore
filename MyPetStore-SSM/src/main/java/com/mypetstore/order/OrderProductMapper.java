@@ -28,6 +28,14 @@ public interface OrderProductMapper {
     int deductStock(@Param("productId") long productId, @Param("version") long version,
                     @Param("quantity") int quantity);
 
+    @Update("""
+            UPDATE product
+            SET stock = stock + #{quantity}, version = version + 1
+            WHERE id = #{productId} AND version = #{version} AND stock <= 2147483647 - #{quantity}
+            """)
+    int restoreStock(@Param("productId") long productId, @Param("version") long version,
+                     @Param("quantity") int quantity);
+
     record Product(long id, String sku, String name, String coverImage, BigDecimal price,
                    int stock, String status, long version) {
     }

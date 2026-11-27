@@ -51,6 +51,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -138,11 +139,31 @@ class CheckoutMvcTest {
         mvc.perform(get("/checkout").session(new MockHttpSession()).with(customer("DISABLED")))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/login"));
 
-        for (String path : List.of("/checkout", "/orders/cancel", "/orders")) {
+        for (String path : List.of("/checkout", "/orders")) {
             mvc.perform(post(path).session(new MockHttpSession()).with(customer("ENABLED")).with(csrf()))
                     .andExpect(status().isForbidden());
         }
         verifyNoInteractions(carts);
+    }
+
+    @Test
+    void anAccountThatChangesAfterTheFilterIsSignedOutByTheOrderHandler() throws Exception {
+        var session = new MockHttpSession();
+        when(carts.selectItems(CUSTOMER_ID)).thenReturn(validItems());
+        mvc.perform(get("/checkout").session(session).with(customer("ENABLED"))).andExpect(status().isOk());
+        String id = new CheckoutSessionConfirmations(session).current(CUSTOMER_ID).id();
+        when(accounts.selectCustomerStateForUpdate(CUSTOMER_ID)).thenReturn(
+                new CustomerStateRow(CUSTOMER_ID, "验收客户", "CUSTOMER", "DISABLED"));
+
+        mvc.perform(post("/orders/create").session(session).with(customer("ENABLED")).with(csrf())
+                        .param("confirmationId", id).param("receiverName", "课程客户")
+                        .param("receiverPhone", "010-1234").param("receiverAddress", "课程地址"))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/login"))
+                .andExpect(cookie().maxAge("PETSTORE_USER_SESSION", 0));
+        assertTrue(session.isInvalid());
+        verify(accounts).selectCustomerStateForUpdate(CUSTOMER_ID);
+        verify(carts, times(0)).selectCheckoutItems(CUSTOMER_ID);
+        verifyNoInteractions(orders, products);
     }
 
     @Test

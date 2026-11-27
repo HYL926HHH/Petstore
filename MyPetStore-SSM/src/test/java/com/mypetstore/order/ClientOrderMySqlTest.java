@@ -14,6 +14,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +24,7 @@ import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -50,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
 @EnabledIfEnvironmentVariable(named = "PETSTORE_ORDER_REAL_DB", matches = "true")
-@Import(OrderFaultConfiguration.class)
+@Import({OrderFaultConfiguration.class, OrderTestClockConfiguration.class})
 class ClientOrderMySqlTest {
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
     private static final Pattern CONFIRMATION = Pattern.compile("name=\"confirmationId\" value=\"([^\"]+)\"");
@@ -73,6 +75,12 @@ class ClientOrderMySqlTest {
     private OrderCreateService creation;
 
     @Autowired
+    private OrderCancellationService cancellation;
+
+    @Autowired
+    private OrderTestClockConfiguration.FixtureClock fixtureClock;
+
+    @Autowired
     private OrderFaultConfiguration.AfterWriteFault writeFault;
 
     @Value("${local.server.port}")
@@ -89,6 +97,11 @@ class ClientOrderMySqlTest {
         assertEquals(expectedPort, database.queryForObject("SELECT @@port", Integer.class));
         String actualDirectory = database.queryForObject("SELECT @@datadir", String.class);
         assertEquals(expectedDirectory, Path.of(Objects.requireNonNull(actualDirectory)).toRealPath());
+    }
+
+    @AfterEach
+    void restoreSystemClock() {
+        fixtureClock.reset();
     }
 
     @Test
@@ -552,7 +565,7 @@ class ClientOrderMySqlTest {
             var before = snapshot(fixture.category());
             var pendingA = first.sendAsync(formRequest("/orders/create", orderForm(pageA)), HttpResponse.BodyHandlers.ofString());
             var pendingB = second.sendAsync(formRequest("/orders/create", orderForm(pageB)), HttpResponse.BodyHandlers.ofString());
-            awaitUserRowWait(fixture.user().id(), owner, 2);
+            awaitRowWait("store_user", fixture.user().id(), owner, 2);
             assertFalse(pendingA.isDone());
             assertFalse(pendingB.isDone());
             assertEquals(before, snapshot(fixture.category()));
@@ -593,10 +606,10 @@ class ClientOrderMySqlTest {
 
             var queuedFirst = addQueuesFirst ? editor.sendAsync(add, HttpResponse.BodyHandlers.ofString())
                     : buyer.sendAsync(order, HttpResponse.BodyHandlers.ofString());
-            awaitUserRowWait(fixture.user().id(), owner, 1);
+            awaitRowWait("store_user", fixture.user().id(), owner, 1);
             var queuedSecond = addQueuesFirst ? buyer.sendAsync(order, HttpResponse.BodyHandlers.ofString())
                     : editor.sendAsync(add, HttpResponse.BodyHandlers.ofString());
-            awaitUserRowWait(fixture.user().id(), owner, 2);
+            awaitRowWait("store_user", fixture.user().id(), owner, 2);
             assertFalse(queuedFirst.isDone());
             assertFalse(queuedSecond.isDone());
             assertEquals(before, snapshot(fixture.category()));
@@ -628,6 +641,252 @@ class ClientOrderMySqlTest {
             System.out.printf("MySQL order/add concurrency: two transactions and threads waited on the same user PK, queued %s first, add=%d order=%d, added SKU retained, cart rows=%d.%n",
                     addQueuesFirst ? "add" : "order", addResponse.statusCode(), orderResponse.statusCode(), countCart(fixture.user()));
         }
+    }
+
+    @Test
+    void cancellationRestoresCurrentStockEvenForDraftAndRepeatingItKeepsTheFirstTime() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            var pending = get(client, orderDetailPath(id));
+            includes(pending, "<summary>取消订单</summary>");
+            assertEquals(1, database.update("UPDATE product SET stock = 21, version = 20 WHERE id = ?", fixture.productA()));
+            assertEquals(1, database.update("""
+                    UPDATE product SET stock = 9, version = 11, status = 'DRAFT' WHERE id = ?
+                    """, fixture.productB()));
+            addFixtureLine(fixture.user(), fixture.productA(), 1, 6);
+            var before = snapshot(fixture.category());
+            var orderBefore = orderRow(id);
+            var firstTime = createdAt(orderBefore).plusSeconds(1);
+            fixtureClock.freezeAt(firstTime.plusNanos(950_000_000));
+
+            String form = cancelForm(pending, id);
+            assertCancelRedirect(post(client, "/orders/cancel", form), id);
+            assertStock(fixture, "23:21", "10:12");
+            assertEquals("DRAFT", database.queryForObject("SELECT status FROM product WHERE id = ?", String.class,
+                    fixture.productB()));
+            var cancelled = snapshot(fixture.category());
+            assertEquals(before.cartItems(), cancelled.cartItems());
+            assertEquals(before.orderItems(), cancelled.orderItems());
+            assertCancelledRow(orderBefore, firstTime, orderRow(id));
+
+            fixtureClock.freezeAt(firstTime.plusSeconds(4));
+            assertCancelRedirect(post(client, "/orders/cancel", form), id);
+            assertEquals(cancelled, snapshot(fixture.category()));
+            var detail = get(client, orderDetailPath(id));
+            assertEquals(200, detail.statusCode());
+            for (String expected : List.of("已取消", "取消已处理", "<dt>取消时间</dt>", "¥83.00")) {
+                includes(detail, expected);
+            }
+            assertFalse(detail.body().contains("action=\"/orders/cancel\""));
+            assertEquals(List.of(id), listedIds(get(client, "/orders?status=CANCELLED")));
+        }
+        System.out.println("MySQL cancellation: A 21:v20 -> 23:v21, DRAFT B 9:v11 -> 10:v12. Second HTTP 303 left the first cancellation time, inventories, snapshots and cart unchanged.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -10})
+    void cancellationTimeUsesShanghaiSecondPrecisionAndNeverPrecedesCreation(int secondsFromCreation) throws Exception {
+        var fixture = createCheckoutCart();
+        fixtureClock.freezeAt(LocalDateTime.of(2026, 11, 27, 9, 21, 32, 950_000_000));
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            var before = orderRow(id);
+            var created = LocalDateTime.of(2026, 11, 27, 9, 21, 32);
+            assertEquals(created, createdAt(before));
+            fixtureClock.freezeAt(created.plusSeconds(secondsFromCreation).plusNanos(990_000_000));
+            assertCancelRedirect(post(client, "/orders/cancel", cancelForm(get(client, orderDetailPath(id)), id)), id);
+            assertCancelledRow(before, created, orderRow(id));
+            assertStock(fixture, "12:9", "8:5");
+        }
+        System.out.printf("MySQL cancellation time: clock offset from creation %d seconds, both stored times equal the created second.%n",
+                secondsFromCreation);
+    }
+
+    @Test
+    void otherBuyersAndInvalidCsrfCannotCancelAnOrder() throws Exception {
+        var fixture = createCheckoutCart();
+        var stranger = createAccount("cancel-other-" + fixture.key(), "另一取消验收客户");
+        try (var buyer = newClient(); var other = newClient()) {
+            signInViaCheckout(buyer, fixture.user());
+            signInViaCheckout(other, stranger);
+            long id = placeOrder(buyer);
+            var before = snapshot(fixture.category());
+
+            var list = get(other, "/orders");
+            var forbidden = post(other, "/orders/cancel", cancelForm(list, id) + "&userId=" + fixture.user().id() + "&role=ADMIN");
+            var absent = post(other, "/orders/cancel", cancelForm(list, Long.MAX_VALUE));
+            assertEquals(403, forbidden.statusCode());
+            assertEquals(403, absent.statusCode());
+            assertEquals(absent.body(), forbidden.body());
+            includes(forbidden, "href=\"/orders\"");
+
+            var detail = get(buyer, orderDetailPath(id));
+            assertEquals(403, post(buyer, "/orders/cancel", "orderId=" + id).statusCode());
+            assertEquals(403, post(buyer, "/orders/cancel", "_csrf=invalid&orderId=" + id).statusCode());
+            assertEquals(403, get(buyer, "/orders/cancel?orderId=" + id).statusCode());
+            includes(detail, "<summary>取消订单</summary>");
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"PAID", "SHIPPED", "COMPLETED"})
+    void paidAndLaterOrdersRejectCancellationWithoutChangingAnyBusinessRow(OrderStatus state) throws Exception {
+        var fixture = createCheckoutCart();
+        long id = historyOrder(fixture.user(), fixture.productA(), "CANCEL-" + fixture.key() + "-" + state, state,
+                LocalDateTime.of(2026, 10, 1, 9, 0));
+        var before = snapshot(fixture.category());
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            var detail = get(client, orderDetailPath(id));
+            assertEquals(200, detail.statusCode());
+            assertFalse(detail.body().contains("action=\"/orders/cancel\""));
+            var rejected = post(client, "/orders/cancel", cancelForm(detail, id) + "&status=PENDING_PAYMENT");
+            assertEquals(409, rejected.statusCode());
+            includes(rejected, "只有待支付订单可以取消");
+            includes(rejected, "href=\"/orders\"");
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @Test
+    void stockReturnCannotExceedIntButMayReachTheExactLimit() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            String form = cancelForm(get(client, orderDetailPath(id)), id);
+            assertEquals(1, database.update("UPDATE product SET stock = ?, version = version + 1 WHERE id = ?",
+                    Integer.MAX_VALUE, fixture.productB()));
+            var before = snapshot(fixture.category());
+            var overflow = post(client, "/orders/cancel", form);
+            assertEquals(422, overflow.statusCode());
+            includes(overflow, "库存超过上限");
+            includes(overflow, "href=\"/orders\"");
+            assertEquals(before, snapshot(fixture.category()));
+            assertEquals(1, database.update("UPDATE product SET stock = ?, version = version + 1 WHERE id = ?",
+                    Integer.MAX_VALUE - 1, fixture.productB()));
+            assertCancelRedirect(post(client, "/orders/cancel", form), id);
+            assertStock(fixture, "12:9", "2147483647:7");
+            assertEquals("CANCELLED", orderRow(id).get("status"));
+        }
+    }
+
+    @Test
+    void aMissingItemSetIsAFailureAndLeavesThePendingOrderAndStocks() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var client = newClient()) {
+            signInViaCheckout(client, fixture.user());
+            long id = placeOrder(client);
+            assertEquals(2, database.update("DELETE FROM sales_order_item WHERE order_id = ?", id));
+            var before = snapshot(fixture.category());
+            var failure = post(client, "/orders/cancel", cancelForm(get(client, orderDetailPath(id)), id));
+            assertEquals(500, failure.statusCode());
+            includes(failure, "href=\"/orders\"");
+            assertFalse(failure.body().contains("订单缺少商品明细"));
+            assertEquals(before, snapshot(fixture.category()));
+        }
+    }
+
+    @Test
+    void cancellationRollsBackStatusTimeAndAllStockWhenFirstReturnAlreadyWrote() throws Exception {
+        var fixture = createCheckoutCart();
+        long id = creation.create(fixture.user().id(), checkout.prepare(fixture.user().id()).confirmation(),
+                new ShippingInput("事务验收", "010-1234", "测试地址"));
+        try (var observer = dataSource.getConnection()) {
+            observer.setAutoCommit(true);
+            var reader = new JdbcTemplate(new SingleConnectionDataSource(observer, true));
+            var before = snapshot(fixture.category(), reader);
+            var pending = orderRow(id);
+            assertEquals("PENDING_PAYMENT", pending.get("status"));
+            assertNull(pending.get("cancelled_at"));
+            assertStock(fixture, "10:8", "7:4");
+            writeFault.arm(OrderProductMapper.class, "restoreStock", 1);
+            try {
+                var failure = assertThrows(RuntimeException.class, () -> cancellation.cancel(fixture.user().id(), id));
+                assertInstanceOf(OrderFaultConfiguration.InjectedWriteFailure.class,
+                        NestedExceptionUtils.getMostSpecificCause(failure));
+            } finally {
+                writeFault.clear();
+            }
+            assertEquals(before, snapshot(fixture.category(), reader));
+        }
+        System.out.println("MySQL cancellation rollback: first inventory return executed before injected failure. Independent SELECTs saw PENDING_PAYMENT, NULL cancelled_at, stock/version 10:8 and 7:4.");
+    }
+
+    @Test
+    void twoHttpCancellationsWaitOnTheSameOrderAndReturnInventoryOnlyOnce() throws Exception {
+        var fixture = createCheckoutCart();
+        try (var first = newClient(); var second = newClient(); var coordinator = dataSource.getConnection()) {
+            signInViaCheckout(first, fixture.user());
+            signInViaCheckout(second, fixture.user());
+            long id = placeOrder(first);
+            String detailPath = orderDetailPath(id);
+            var pageA = get(first, detailPath);
+            var pageB = get(second, detailPath);
+            var orderBefore = orderRow(id);
+            LocalDateTime firstTime = createdAt(orderBefore).plusSeconds(2);
+            fixtureClock.tickSecondsFrom(firstTime);
+            long owner = lockRow(coordinator, "SELECT CONNECTION_ID() FROM sales_order WHERE id = ? FOR UPDATE", id);
+            var before = snapshot(fixture.category());
+
+            var requestA = first.sendAsync(formRequest("/orders/cancel", cancelForm(pageA, id)), HttpResponse.BodyHandlers.ofString());
+            var requestB = second.sendAsync(formRequest("/orders/cancel", cancelForm(pageB, id)), HttpResponse.BodyHandlers.ofString());
+            awaitRowWait("sales_order", id, owner, 2);
+            assertFalse(requestA.isDone());
+            assertFalse(requestB.isDone());
+            assertEquals(before, snapshot(fixture.category()));
+            coordinator.commit();
+
+            assertCancelRedirect(requestA.get(8, TimeUnit.SECONDS), id);
+            assertCancelRedirect(requestB.get(8, TimeUnit.SECONDS), id);
+            assertCancelledRow(orderBefore, firstTime, orderRow(id));
+            assertStock(fixture, "12:9", "8:5");
+            var after = snapshot(fixture.category());
+            assertEquals(before.cartItems(), after.cartItems());
+            assertEquals(before.orderItems(), after.orderItems());
+            includes(get(first, detailPath), "取消已处理");
+            includes(get(second, detailPath), "取消已处理");
+        }
+        System.out.println("MySQL cancellation concurrency: 2 distinct transactions and threads waited on the same sales_order PK, 303/303, stock/version 12:9 and 8:5, first timestamp persisted.");
+    }
+
+    private long placeOrder(HttpClient client) throws Exception {
+        String path = createdLocation(post(client, "/orders/create", orderForm(get(client, "/checkout"))));
+        return Long.parseLong(path.substring("/orders/detail?id=".length()));
+    }
+
+    private Map<String, Object> orderRow(long id) {
+        return database.queryForMap("SELECT * FROM sales_order WHERE id = ?", id);
+    }
+
+    private static LocalDateTime createdAt(Map<String, Object> order) {
+        return assertInstanceOf(LocalDateTime.class, order.get("created_at"));
+    }
+
+    private static void assertCancelledRow(Map<String, Object> before, LocalDateTime cancelledAt, Map<String, Object> actual) {
+        var expected = new LinkedHashMap<>(before);
+        expected.put("status", "CANCELLED");
+        expected.put("cancelled_at", cancelledAt);
+        expected.put("updated_at", cancelledAt);
+        assertEquals(expected, actual);
+    }
+
+    private static String orderDetailPath(long id) {
+        return "/orders/detail?id=" + id;
+    }
+
+    private static String cancelForm(HttpResponse<String> page, long id) {
+        assertEquals(200, page.statusCode());
+        return "_csrf=" + encode(field(page, CSRF)) + "&orderId=" + id;
+    }
+
+    private static void assertCancelRedirect(HttpResponse<String> response, long id) {
+        assertEquals(303, response.statusCode());
+        assertEquals(orderDetailPath(id), response.headers().firstValue("Location").orElseThrow());
     }
 
     private CartFixture createCheckoutCart() {
@@ -663,9 +922,13 @@ class ClientOrderMySqlTest {
     }
 
     private static long lockUserRow(Connection connection, long userId) throws Exception {
+        return lockRow(connection, "SELECT CONNECTION_ID() FROM store_user WHERE id = ? FOR UPDATE", userId);
+    }
+
+    private static long lockRow(Connection connection, String query, long id) throws Exception {
         connection.setAutoCommit(false);
-        try (var lock = connection.prepareStatement("SELECT CONNECTION_ID() FROM store_user WHERE id = ? FOR UPDATE")) {
-            lock.setLong(1, userId);
+        try (var lock = connection.prepareStatement(query)) {
+            lock.setLong(1, id);
             try (var result = lock.executeQuery()) {
                 assertTrue(result.next());
                 return result.getLong(1);
@@ -673,7 +936,7 @@ class ClientOrderMySqlTest {
         }
     }
 
-    private void awaitUserRowWait(long userId, long connectionId, int expected) throws InterruptedException {
+    private void awaitRowWait(String table, long id, long connectionId, int expected) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
             var waiting = database.queryForObject("""
@@ -685,7 +948,7 @@ class ClientOrderMySqlTest {
                       ON held.ENGINE = w.ENGINE AND held.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
                     JOIN performance_schema.threads blocker ON blocker.THREAD_ID = w.BLOCKING_THREAD_ID
                     WHERE requested.OBJECT_SCHEMA = DATABASE()
-                      AND requested.OBJECT_NAME = 'store_user' AND requested.INDEX_NAME = 'PRIMARY'
+                      AND requested.OBJECT_NAME = ? AND requested.INDEX_NAME = 'PRIMARY'
                       AND requested.LOCK_TYPE = 'RECORD' AND requested.LOCK_STATUS = 'WAITING'
                       AND requested.LOCK_MODE = 'X,REC_NOT_GAP' AND requested.LOCK_DATA = ?
                       AND held.OBJECT_SCHEMA = requested.OBJECT_SCHEMA AND held.OBJECT_NAME = requested.OBJECT_NAME
@@ -694,13 +957,13 @@ class ClientOrderMySqlTest {
                       AND w.REQUESTING_ENGINE_TRANSACTION_ID <> w.BLOCKING_ENGINE_TRANSACTION_ID
                       AND w.REQUESTING_THREAD_ID <> w.BLOCKING_THREAD_ID
                       AND blocker.PROCESSLIST_ID = ?
-                    """, (row, number) -> List.of(row.getInt(1), row.getInt(2)), Long.toString(userId), connectionId);
+                    """, (row, number) -> List.of(row.getInt(1), row.getInt(2)), table, Long.toString(id), connectionId);
             if (List.of(expected, expected).equals(waiting)) {
                 return;
             }
             Thread.sleep(35);
         }
-        throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on the same user PK.");
+        throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on the same " + table + " PK.");
     }
 
     private long countCart(Account user) {

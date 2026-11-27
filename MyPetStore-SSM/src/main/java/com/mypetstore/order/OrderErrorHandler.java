@@ -12,6 +12,7 @@ import org.springframework.web.servlet.ModelAndView;
 import com.mypetstore.auth.CustomerSessionInvalidation;
 import com.mypetstore.auth.InactiveCustomerException;
 
+import static com.mypetstore.order.OrderRouteConfiguration.CANCEL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.DETAIL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.ORDERS_PATH;
 
@@ -29,11 +30,21 @@ public class OrderErrorHandler {
         sessions.clearAndRedirectToLogin(request, response);
     }
 
+    @ExceptionHandler(OrderCancellationRejected.class)
+    ModelAndView cannotCancel(OrderCancellationRejected failure) {
+        return switch (failure.reason()) {
+            case ORDER_UNAVAILABLE -> orderUnavailable();
+            case STATE_CONFLICT -> orderError(HttpStatus.CONFLICT, "当前状态无法取消", "只有待支付订单可以取消。");
+            case STOCK_OVERFLOW -> orderError(HttpStatus.UNPROCESSABLE_CONTENT, "订单暂时无法取消",
+                    "返还数量将使商品库存超过上限，请从我的订单返回详情。");
+        };
+    }
+
     @ExceptionHandler(Exception.class)
     ModelAndView unavailable(Exception failure, HttpServletRequest request) {
         log.warn("订单请求处理失败，类型：{}", failure.getClass().getSimpleName());
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (ORDERS_PATH.equals(path) || DETAIL_PATH.equals(path)) {
+        if (ORDERS_PATH.equals(path) || DETAIL_PATH.equals(path) || CANCEL_PATH.equals(path)) {
             return orderError(HttpStatus.INTERNAL_SERVER_ERROR, "订单暂时无法访问", "请稍后重试。");
         }
         var shipping = (ShippingInput.Validation) request.getAttribute(CheckoutController.VALIDATED_SHIPPING);
@@ -46,6 +57,10 @@ public class OrderErrorHandler {
 
     static ModelAndView orderError(HttpStatus status, String title, String problem) {
         return errorPage(status, title, problem).addObject("orderLookup", true);
+    }
+
+    static ModelAndView orderUnavailable() {
+        return orderError(HttpStatus.FORBIDDEN, "无法操作该订单", "请从我的订单打开详情。");
     }
 
     private static ModelAndView errorPage(HttpStatus status, String title, String problem) {

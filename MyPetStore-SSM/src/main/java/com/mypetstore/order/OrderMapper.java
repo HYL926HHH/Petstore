@@ -12,6 +12,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface OrderMapper {
@@ -78,6 +79,23 @@ public interface OrderMapper {
     @Options(useCache = false)
     List<Item> selectOwnedItems(@Param("userId") long userId, @Param("orderId") long orderId);
 
+    @Select("""
+            SELECT status, created_at AS createdAt
+            FROM sales_order
+            WHERE id = #{orderId} AND user_id = #{userId}
+            FOR UPDATE
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    CancellationState lockOwnedOrder(@Param("userId") long userId, @Param("orderId") long orderId);
+
+    @Update("""
+            UPDATE sales_order
+            SET status = 'CANCELLED', cancelled_at = #{cancelledAt}, updated_at = #{cancelledAt}
+            WHERE id = #{orderId} AND user_id = #{userId} AND status = 'PENDING_PAYMENT'
+            """)
+    int cancelPendingOrder(@Param("userId") long userId, @Param("orderId") long orderId,
+                           @Param("cancelledAt") LocalDateTime cancelledAt);
+
     @Getter
     @RequiredArgsConstructor
     final class PendingOrder {
@@ -91,6 +109,9 @@ public interface OrderMapper {
     }
 
     record Summary(long id, String orderNo, OrderStatus status, BigDecimal totalAmount, LocalDateTime createdAt) {
+    }
+
+    record CancellationState(OrderStatus status, LocalDateTime createdAt) {
     }
 
     record Detail(long id, String orderNo, OrderStatus status, BigDecimal totalAmount, String receiverName,

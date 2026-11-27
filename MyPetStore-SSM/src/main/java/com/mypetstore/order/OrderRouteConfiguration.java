@@ -14,6 +14,7 @@ public class OrderRouteConfiguration {
     public static final String CREATE_PATH = "/orders/create";
     public static final String ORDERS_PATH = "/orders";
     public static final String DETAIL_PATH = "/orders/detail";
+    public static final String CANCEL_PATH = "/orders/cancel";
 
     @Bean
     ProtectedCustomerRoute checkoutPageRoute() {
@@ -33,6 +34,11 @@ public class OrderRouteConfiguration {
     @Bean
     ProtectedCustomerRoute orderDetailRoute() {
         return new ProtectedCustomerRoute(HttpMethod.GET, DETAIL_PATH, "ROLE_CUSTOMER");
+    }
+
+    @Bean
+    ProtectedCustomerRoute cancelOrderRoute() {
+        return new ProtectedCustomerRoute(HttpMethod.POST, CANCEL_PATH, "ROLE_CUSTOMER");
     }
 
     @Bean

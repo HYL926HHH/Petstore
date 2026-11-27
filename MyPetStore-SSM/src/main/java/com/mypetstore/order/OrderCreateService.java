@@ -1,8 +1,8 @@
 package com.mypetstore.order;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,12 +22,15 @@ public class OrderCreateService {
     private final CartMapper carts;
     private final OrderProductMapper products;
     private final OrderMapper orders;
+    private final Clock clock;
 
-    public OrderCreateService(UserAuthService accounts, CartMapper carts, OrderProductMapper products, OrderMapper orders) {
+    public OrderCreateService(UserAuthService accounts, CartMapper carts, OrderProductMapper products,
+                              OrderMapper orders, Clock clock) {
         this.accounts = accounts;
         this.carts = carts;
         this.products = products;
         this.orders = orders;
+        this.clock = clock;
     }
 
     @Transactional
@@ -61,7 +64,7 @@ public class OrderCreateService {
         }
 
         var pending = new OrderMapper.PendingOrder(userId, "PS" + UUID.randomUUID().toString().replace("-", ""),
-                total, shipping, LocalDateTime.now(ZoneId.of("Asia/Shanghai")).truncatedTo(ChronoUnit.SECONDS));
+                total, shipping, LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
         requireOne(orders.insertPending(pending));
         if (pending.getId() == null || pending.getId() <= 0) {
             throw new IllegalStateException("未取得新订单主键");

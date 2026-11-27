@@ -275,10 +275,15 @@ img { display: block; }
 .order-search :is(input, select) { min-height: 42px; padding: 6px 8px; border: 1px solid var(--catalog-line); font: inherit; }
 .order-result-count { color: #4f5861; }
 .order-list td:first-child { overflow-wrap: anywhere; }
+.order-main .cart-summary dt { flex-shrink: 0; }
 .order-shipping-info { display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 0; }
 .order-shipping-info div { min-width: 0; }
 .order-shipping-info dt { color: #4f5861; }
 .order-shipping-info dd { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.order-cancellation { margin-top: 16px; border-top: 1px solid var(--catalog-line); padding-top: 12px; }
+.order-cancellation summary { color: #742d1b; cursor: pointer; font-weight: 650; }
+.order-cancellation p { margin: 8px 0 12px; }
+.order-cancel-button { background: #742d1b; color: #fff; }
 
 @media (max-width: 900px) {
     .site-header__top { align-items: flex-start; flex-direction: column; }

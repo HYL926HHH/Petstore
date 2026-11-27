@@ -66,6 +66,15 @@
                     </div>
                 </dl>
                 <p class="cart-checkout-status" th:if="${order.status().name() == 'PENDING_PAYMENT'}">模拟支付尚未开放</p>
+                <details class="order-cancellation" th:if="${order.status().name() == 'PENDING_PAYMENT'}">
+                    <summary>取消订单</summary>
+                    <p id="cancel-order-note">取消会关闭订单并返还库存。</p>
+                    <form th:action="@{/orders/cancel}" method="post" aria-describedby="cancel-order-note">
+                        <input type="hidden" name="orderId" th:value="${order.id()}" />
+                        <button class="home-primary order-cancel-button" type="submit">确认取消</button>
+                    </form>
+                </details>
+                <p class="cart-checkout-status" th:if="${order.status().name() == 'CANCELLED'}">取消已处理</p>
             </aside>
         </div>
     </main>
