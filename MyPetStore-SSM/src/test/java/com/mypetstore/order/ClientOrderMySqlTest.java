@@ -1156,17 +1156,14 @@ class ClientOrderMySqlTest {
                     ? payer.sendAsync(payRequest, HttpResponse.BodyHandlers.ofString())
                     : canceller.sendAsync(cancelRequest, HttpResponse.BodyHandlers.ofString());
             var firstWaiter = awaitOrderRowWaiters(id, owner, 1);
+            // 故意由独立只读连接在首笔入队时读取一次 INNODB_TRX，复现 MySQL 8.4.10 的 100ms 事务快照缓存复用场景
+            assertNotNull(reader.queryForObject("SELECT COUNT(*) FROM information_schema.innodb_trx", Long.class));
             var queuedSecond = paymentQueuesFirst
                     ? canceller.sendAsync(cancelRequest, HttpResponse.BodyHandlers.ofString())
                     : payer.sendAsync(payRequest, HttpResponse.BodyHandlers.ofString());
             var bothWaiters = awaitOrderRowWaiters(id, owner, 2);
             assertTrue(bothWaiters.stream().anyMatch(w -> w.txId().equals(firstWaiter.getFirst().txId())));
-            var weights = queryScheduleWeights(bothWaiters.stream().map(RowWaiter::txId).toList());
-            assertEquals(2, weights.size(), "Both waiting transactions must be visible in INFORMATION_SCHEMA.INNODB_TRX");
-            Long weightA = weights.get(bothWaiters.getFirst().txId());
-            Long weightB = weights.get(bothWaiters.getLast().txId());
-            assertNotNull(weightA, () -> "TRX_SCHEDULE_WEIGHT must be populated for waiting transactions: " + weights);
-            assertEquals(weightA, weightB, () -> "Expected equal CATS TRX_SCHEDULE_WEIGHT before release, got " + weights);
+            var weights = awaitEqualScheduleWeights(bothWaiters.stream().map(RowWaiter::txId).toList());
             assertFalse(queuedFirst.isDone());
             assertFalse(queuedSecond.isDone());
             assertEquals(before, snapshot(fixture.category(), reader));
@@ -1196,7 +1193,10 @@ class ClientOrderMySqlTest {
                 assertEquals(before.products(), after.products());
                 var detail = get(payer, redirect);
                 assertEquals(200, detail.statusCode());
-                for (String text : List.of("模拟支付成功，订单已转为待发货。", "待发货", "已模拟支付", "教学模拟支付", paymentNo)) {
+                LocalDateTime storedPaidAt = assertInstanceOf(LocalDateTime.class, orderAfter.get("paid_at"));
+                String formattedPaidAt = storedPaidAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                for (String text : List.of("模拟支付成功，订单已转为待发货。", "待发货", "已模拟支付", "教学模拟支付",
+                        paymentNo, "<dt>支付时间</dt><dd>" + formattedPaidAt + "</dd>")) {
                     includes(detail, text);
                 }
                 assertFalse(detail.body().contains("/orders/payment") || detail.body().contains("action=\"/orders/cancel\""));
@@ -1212,7 +1212,10 @@ class ClientOrderMySqlTest {
                 assertStock(fixture, "12:9", "8:5");
                 var detail = get(canceller, orderDetailPath(id));
                 assertEquals(200, detail.statusCode());
-                for (String text : List.of("已取消", "取消已处理", "订单总额", "¥83.00")) {
+                LocalDateTime storedCancelledAt = assertInstanceOf(LocalDateTime.class, orderAfter.get("cancelled_at"));
+                String formattedCancelledAt = storedCancelledAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                for (String text : List.of("已取消", "取消已处理", "订单总额", "¥83.00",
+                        "<dt>取消时间</dt><dd>" + formattedCancelledAt + "</dd>")) {
                     includes(detail, text);
                 }
                 assertFalse(detail.body().contains("/orders/payment") || detail.body().contains("action=\"/orders/cancel\"")
@@ -1330,9 +1333,22 @@ class ClientOrderMySqlTest {
                 assertFalse(otherPost.body().contains(pendingNo) || otherPost.body().contains("83.00"));
             }
 
-            // 2. 未登录、缺/错 CSRF、非法动作与非法订单 ID 均不能写库
-            assertEquals(302, get(guest, orderPaymentPath(pendingId)).statusCode());
+            // 2. 未登录（规范路径 GET 302、无 CSRF POST 403、带有效 CSRF POST 302 且清旧目标不重放）、缺/错 CSRF、非法动作与非法订单 ID 均不能写库
+            var guestGet = get(guest, orderPaymentPath(pendingId));
+            assertEquals(302, guestGet.statusCode());
+            assertEquals("/login", guestGet.headers().firstValue("Location").orElseThrow());
             assertEquals(403, post(guest, "/orders/payment", "orderId=" + pendingId + "&outcome=SUCCESS").statusCode());
+            var guestLoginPage = get(guest, "/login");
+            String guestCsrf = field(guestLoginPage, CSRF);
+            var guestPostWithCsrf = post(guest, "/orders/payment",
+                    "_csrf=" + encode(guestCsrf) + "&orderId=" + pendingId + "&outcome=SUCCESS");
+            assertEquals(302, guestPostWithCsrf.statusCode());
+            assertEquals("/login", guestPostWithCsrf.headers().firstValue("Location").orElseThrow());
+            var guestLoginPage2 = get(guest, "/login");
+            var guestSignedIn = post(guest, "/login", "username=" + encode(fixture.user().username())
+                    + "&password=" + encode(fixture.user().password()) + "&_csrf=" + encode(field(guestLoginPage2, CSRF)));
+            assertEquals(302, guestSignedIn.statusCode());
+            assertEquals("/main", guestSignedIn.headers().firstValue("Location").orElseThrow());
             var ownerPage = get(ownerA, orderPaymentPath(pendingId));
             String validCsrf = encode(field(ownerPage, CSRF));
             assertEquals(403, post(ownerA, "/orders/payment", "orderId=" + pendingId + "&outcome=SUCCESS").statusCode());
@@ -1555,6 +1571,24 @@ class ClientOrderMySqlTest {
             Thread.sleep(35);
         }
         throw new AssertionError("Did not observe " + expected + " distinct transactions and threads waiting on sales_order PK " + orderId);
+    }
+
+    private Map<String, Long> awaitEqualScheduleWeights(List<String> txIds) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        Map<String, Long> lastObserved = Map.of();
+        while (System.nanoTime() < deadline) {
+            var weights = queryScheduleWeights(txIds);
+            lastObserved = weights;
+            Long weightA = weights.get(txIds.getFirst());
+            Long weightB = weights.get(txIds.getLast());
+            if (weights.size() == 2 && weightA != null && weightA.equals(weightB)) {
+                return weights;
+            }
+            // MySQL 8.4.10 trx0i_s.cc 在 100ms 内会复用旧快照，等待超过缓存窗口后重新采样
+            Thread.sleep(120);
+        }
+        throw new AssertionError("Did not observe both waiting transactions with equal CATS TRX_SCHEDULE_WEIGHT in INFORMATION_SCHEMA.INNODB_TRX; last observed="
+                + lastObserved + ", expected txIds=" + txIds);
     }
 
     private Map<String, Long> queryScheduleWeights(List<String> txIds) {
