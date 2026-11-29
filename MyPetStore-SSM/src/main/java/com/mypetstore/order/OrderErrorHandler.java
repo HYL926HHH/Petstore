@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.ModelAndView;
 
 import com.mypetstore.auth.CustomerSessionInvalidation;
@@ -15,9 +16,10 @@ import com.mypetstore.auth.InactiveCustomerException;
 import static com.mypetstore.order.OrderRouteConfiguration.CANCEL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.DETAIL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.ORDERS_PATH;
+import static com.mypetstore.order.OrderRouteConfiguration.PAYMENT_PATH;
 
 @Slf4j
-@ControllerAdvice(assignableTypes = {CheckoutController.class, OrderController.class})
+@ControllerAdvice(assignableTypes = {CheckoutController.class, OrderController.class, OrderPaymentController.class})
 public class OrderErrorHandler {
     private final CustomerSessionInvalidation sessions;
 
@@ -40,11 +42,22 @@ public class OrderErrorHandler {
         };
     }
 
+    @ExceptionHandler(OrderPaymentRejected.class)
+    ModelAndView cannotPay(OrderPaymentRejected failure) {
+        return switch (failure.reason()) {
+            case ORDER_UNAVAILABLE -> orderUnavailable();
+            case STATE_CONFLICT -> orderError(HttpStatus.CONFLICT, "当前状态无法模拟支付",
+                    "只有待支付订单可以模拟支付，已支付订单不能模拟失败。");
+        };
+    }
+
     @ExceptionHandler(Exception.class)
     ModelAndView unavailable(Exception failure, HttpServletRequest request) {
         log.warn("订单请求处理失败，类型：{}", failure.getClass().getSimpleName());
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (ORDERS_PATH.equals(path) || DETAIL_PATH.equals(path) || CANCEL_PATH.equals(path)) {
+        Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String path = matched != null ? matched.toString()
+                : request.getRequestURI().substring(request.getContextPath().length());
+        if (ORDERS_PATH.equals(path) || DETAIL_PATH.equals(path) || CANCEL_PATH.equals(path) || PAYMENT_PATH.equals(path)) {
             return orderError(HttpStatus.INTERNAL_SERVER_ERROR, "订单暂时无法访问", "请稍后重试。");
         }
         var shipping = (ShippingInput.Validation) request.getAttribute(CheckoutController.VALIDATED_SHIPPING);

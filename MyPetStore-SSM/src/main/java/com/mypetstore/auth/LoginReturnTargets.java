@@ -15,6 +15,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.mypetstore.catalog.CategoryQuery.ProductType;
 import com.mypetstore.catalog.CategoryQuery.Sort;
@@ -24,14 +25,20 @@ import com.mypetstore.web.TextInput;
 import static com.mypetstore.cart.CartRouteConfiguration.ADD_ITEM_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.DETAIL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.ORDERS_PATH;
+import static com.mypetstore.order.OrderRouteConfiguration.PAYMENT_PATH;
 
 final class LoginReturnTargets implements AuthenticationEntryPoint, AuthenticationSuccessHandler {
     private static final String RETURN_TARGET = LoginReturnTargets.class.getName();
     private static final String ORDER_DETAIL_TARGET = DETAIL_PATH + "?id=";
+    private static final String ORDER_PAYMENT_TARGET = PAYMENT_PATH + "?id=";
     private final List<ProtectedCustomerRoute> protectedRoutes;
+    private final List<MatchedRoute> matchedRoutes;
 
     LoginReturnTargets(List<ProtectedCustomerRoute> protectedRoutes) {
         this.protectedRoutes = protectedRoutes;
+        this.matchedRoutes = protectedRoutes.stream()
+                .map(route -> new MatchedRoute(route, route.matcher()))
+                .toList();
     }
 
     void rememberPublicTarget(HttpServletRequest request, String candidate) {
@@ -56,20 +63,27 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException failure) {
-        String path = appPath(request);
-        if (request.getMethod().equals("GET") && protectedGet(path) != null) {
-            String target = DETAIL_PATH.equals(path) ? orderDetailTarget(request.getParameterValues("id")) : path;
+        // 使用与安全过滤链一致的 PathPatternRequestMatcher，确保等价编码路径按规范路由处理
+        ProtectedCustomerRoute matched = matchedProtectedRoute(request);
+        if (matched != null && matched.method().equals(HttpMethod.GET)) {
+            String path = matched.path();
+            String target = switch (path) {
+                case DETAIL_PATH -> orderTarget(ORDER_DETAIL_TARGET, request.getParameterValues("id"));
+                case PAYMENT_PATH -> orderTarget(ORDER_PAYMENT_TARGET, request.getParameterValues("id"));
+                default -> path;
+            };
             request.getSession().setAttribute(RETURN_TARGET, target);
-        } else if (request.getMethod().equals("POST") && ADD_ITEM_PATH.equals(path)) {
-            long productId = DecimalFormInput.parseNonNegativeLong(request.getParameterValues("productId")).orElse(0);
-            if (productId > 0) {
-                rememberPublicTarget(request, "/product?id=" + productId);
+        } else if (matched != null && matched.method().equals(HttpMethod.POST)) {
+            if (ADD_ITEM_PATH.equals(matched.path())) {
+                long productId = DecimalFormInput.parseNonNegativeLong(request.getParameterValues("productId")).orElse(0);
+                if (productId > 0) {
+                    rememberPublicTarget(request, "/product?id=" + productId);
+                } else {
+                    clearReturnTarget(request);
+                }
             } else {
                 clearReturnTarget(request);
             }
-        } else if (request.getMethod().equals("POST") && protectedRoutes.stream()
-                .anyMatch(route -> route.method().equals(HttpMethod.POST) && route.path().equals(path))) {
-            clearReturnTarget(request);
         }
         redirect(request, response, "/login");
     }
@@ -103,22 +117,40 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
         }
     }
 
+    private ProtectedCustomerRoute matchedProtectedRoute(HttpServletRequest request) {
+        return matchedRoutes.stream()
+                .filter(item -> item.matcher().matches(request))
+                .map(MatchedRoute::route)
+                .findFirst()
+                .orElse(null);
+    }
+
     private ProtectedCustomerRoute protectedGet(String path) {
         return protectedRoutes.stream().filter(route -> route.method().equals(HttpMethod.GET)
                 && route.path().equals(path)).findFirst().orElse(null);
     }
 
+    private record MatchedRoute(ProtectedCustomerRoute route, RequestMatcher matcher) {
+    }
+
     private ProtectedCustomerRoute protectedGetForTarget(String target) {
         if (target != null && target.startsWith(ORDER_DETAIL_TARGET)) {
-            String[] id = {target.substring(ORDER_DETAIL_TARGET.length())};
-            return target.equals(orderDetailTarget(id)) ? protectedGet(DETAIL_PATH) : null;
+            return matchesOrderTarget(target, ORDER_DETAIL_TARGET) ? protectedGet(DETAIL_PATH) : null;
+        }
+        if (target != null && target.startsWith(ORDER_PAYMENT_TARGET)) {
+            return matchesOrderTarget(target, ORDER_PAYMENT_TARGET) ? protectedGet(PAYMENT_PATH) : null;
         }
         return protectedGet(target);
     }
 
-    private static String orderDetailTarget(String[] ids) {
+    private static boolean matchesOrderTarget(String target, String prefix) {
+        String[] id = {target.substring(prefix.length())};
+        return target.equals(orderTarget(prefix, id));
+    }
+
+    private static String orderTarget(String prefix, String[] ids) {
         long id = DecimalFormInput.parseNonNegativeLong(ids).orElse(0);
-        return id > 0 ? ORDER_DETAIL_TARGET + id : ORDERS_PATH;
+        return id > 0 ? prefix + id : ORDERS_PATH;
     }
 
     private static String publicTarget(String target) {

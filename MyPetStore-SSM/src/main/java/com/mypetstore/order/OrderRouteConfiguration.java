@@ -15,6 +15,7 @@ public class OrderRouteConfiguration {
     public static final String ORDERS_PATH = "/orders";
     public static final String DETAIL_PATH = "/orders/detail";
     public static final String CANCEL_PATH = "/orders/cancel";
+    public static final String PAYMENT_PATH = "/orders/payment";
 
     @Bean
     ProtectedCustomerRoute checkoutPageRoute() {
@@ -39,6 +40,16 @@ public class OrderRouteConfiguration {
     @Bean
     ProtectedCustomerRoute cancelOrderRoute() {
         return new ProtectedCustomerRoute(HttpMethod.POST, CANCEL_PATH, "ROLE_CUSTOMER");
+    }
+
+    @Bean
+    ProtectedCustomerRoute paymentPageRoute() {
+        return new ProtectedCustomerRoute(HttpMethod.GET, PAYMENT_PATH, "ROLE_CUSTOMER");
+    }
+
+    @Bean
+    ProtectedCustomerRoute submitPaymentRoute() {
+        return new ProtectedCustomerRoute(HttpMethod.POST, PAYMENT_PATH, "ROLE_CUSTOMER");
     }
 
     @Bean

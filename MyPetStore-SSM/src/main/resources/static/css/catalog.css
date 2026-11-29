@@ -284,6 +284,20 @@ img { display: block; }
 .order-cancellation summary { color: #742d1b; cursor: pointer; font-weight: 650; }
 .order-cancellation p { margin: 8px 0 12px; }
 .order-cancel-button { background: #742d1b; color: #fff; }
+.payment-card { max-width: 34rem; }
+.payment-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.payment-actions form { margin: 0; }
+.order-payment-fail-button {
+    min-height: 42px;
+    padding: 8px 16px;
+    border: 1px solid #742d1b;
+    background: #fff;
+    color: #742d1b;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.order-payment-fail-button:hover { background: #fff4e3; }
 
 @media (max-width: 900px) {
     .site-header__top { align-items: flex-start; flex-direction: column; }
