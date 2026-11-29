@@ -37,7 +37,7 @@ public class SecurityConfig {
         http
                 .authenticationProvider(adminAuthenticationProvider)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/login", "/register", "/forgot-password", "/css/**").permitAll()
+                        .requestMatchers("/login", "/register", "/forgot-password", "/css/**", "/js/**").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form
                         .loginPage("/login")

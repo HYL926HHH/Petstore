@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>管理员登录</title>
-    <link rel="stylesheet" th:href="@{/css/admin.css(v=pink)}">
+    <link rel="stylesheet" th:href="@{/css/admin.css(v=glass6)}">
 </head>
 <body class="login-page">
 <p class="toast" th:if="${error != null or notice != null}" th:text="${error != null ? error : notice}">账号或密码错误，或账号不可用</p>
@@ -73,5 +73,6 @@
         this.setAttribute("aria-expanded", open ? "true" : "false");
     });
 </script>
+<script th:src="@{/js/droplet.js(v=glass2)}"></script>
 </body>
 </html>
