@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>忘记密码</title>
+    <link rel="stylesheet" th:href="@{/css/admin.css(v=glass6)}">
+</head>
+<body class="login-page">
+<p class="toast" th:if="${error}" th:text="${error}">请填写管理员账号</p>
+<main class="login-card">
+    <a class="login-back" th:href="@{/login}">返回登录</a>
+    <div class="login-avatar" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="48" height="48">
+            <rect x="12" y="22" width="24" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M17 22v-5a7 7 0 0 1 14 0v5" fill="none" stroke="currentColor" stroke-width="2.4"/>
+        </svg>
+    </div>
+    <form method="post" th:action="@{/forgot-password}" autocomplete="off">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <label class="login-field">
+            <input name="username" type="text" maxlength="50" autocomplete="off"
+                   placeholder="管理员账号" aria-label="管理员账号" th:value="${username}">
+        </label>
+        <label class="login-field">
+            <input name="password" type="password" autocomplete="off" placeholder="新密码" aria-label="新密码">
+        </label>
+        <p class="password-hint">8～12 个字符，需包含大写字母、小写字母和数字</p>
+        <label class="login-field">
+            <input name="confirm" type="password" autocomplete="off" placeholder="确认密码" aria-label="确认密码">
+        </label>
+        <button class="login-submit" type="submit">重置密码</button>
+    </form>
+</main>
+<script th:if="${error}">
+    var toast = document.querySelector(".toast");
+    if (toast) {
+        window.setTimeout(function () { toast.remove(); }, 2600);
+    }
+</script>
+<script th:src="@{/js/droplet.js(v=glass2)}"></script>
+</body>
+</html>

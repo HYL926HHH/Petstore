@@ -1,0 +1,37 @@
+server:
+  port: 8081
+  servlet:
+    session:
+      cookie:
+        name: PETSTORE_ADMIN_SESSION
+        http-only: true
+        same-site: lax
+
+spring:
+  application:
+    name: MyPetStore-admin
+  datasource:
+    url: jdbc:mysql://localhost:3307/MyPetStore?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 数据库暂时不可用时仍允许管理端启动，首页会显示未连接。
+      initialization-fail-timeout: -1
+      connection-timeout: 3000
+  thymeleaf:
+    cache: false
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 8MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+mypetstore:
+  database-name: MyPetStore
