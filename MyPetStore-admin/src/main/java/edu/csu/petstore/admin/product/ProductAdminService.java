@@ -1,5 +1,6 @@
 package edu.csu.petstore.admin.product;
 
+import edu.csu.petstore.admin.config.PetPhotoConfig;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -23,10 +24,11 @@ public class ProductAdminService {
     private static final DateTimeFormatter SKU_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final JdbcTemplate jdbcTemplate;
-    private final Path photoDir = Path.of("pet-photos").toAbsolutePath();
+    private final Path photoDir;
 
-    public ProductAdminService(JdbcTemplate jdbcTemplate) {
+    public ProductAdminService(JdbcTemplate jdbcTemplate, PetPhotoConfig petPhotoConfig) {
         this.jdbcTemplate = jdbcTemplate;
+        this.photoDir = petPhotoConfig.photoDir();
     }
 
     public Catalog load() {

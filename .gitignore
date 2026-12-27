@@ -16,6 +16,10 @@ __pycache__/
 .~*
 ~$*
 
+# Shared admin uploads; keep the directory, ignore photo files
+shared/pet-photos/*
+!shared/pet-photos/.gitkeep
+
 # Private environment and database settings
 .env
 .env.*

@@ -61,7 +61,8 @@ class ProductDetailMvcTest {
         String description = "第一行\n<script>纯文本</script>";
         when(products.selectDetail(431L, "ON_SALE")).thenReturn(new ProductDetailRow(
                 431L, "TEST-431", "<宠物>", "<b>商品简介</b>", description, "images/products/K9-RTV-11/1.jpg",
-                new BigDecimal("167.50"), 12, 20L, "犬&伴侣", 41L, "<宠物分类>"));
+                new BigDecimal("167.50"), 12, 20L, "犬&伴侣", 41L, "<宠物分类>",
+                null, null, null, null));
         when(products.selectGallery(431L)).thenReturn(List.of(
                 new ProductImageRow(51L, "images/products/K9-RTV-11/2.jpg", "左侧 & 背部"),
                 new ProductImageRow(59L, "images/not-present.jpg", null),
@@ -100,7 +101,8 @@ class ProductDetailMvcTest {
     void keepsSoldOutProductVisibleAndUsesCoverWhenGalleryIsEmpty() throws Exception {
         when(products.selectDetail(90L, "ON_SALE")).thenReturn(new ProductDetailRow(
                 90L, "ZERO-90", "售罄样品", null, null, "images/products/FL-DLH-02/1.jpg",
-                new BigDecimal("7.00"), 0, 8L, "猫类", 9L, "宠物"));
+                new BigDecimal("7.00"), 0, 8L, "猫类", 9L, "宠物",
+                null, null, null, null));
         mvc.perform(get("/product").param("id", "90"))
                 .andExpect(status().isOk())
                 .andExpect(xpath("//*[@id='detail-name']").string("售罄样品"))
@@ -114,7 +116,8 @@ class ProductDetailMvcTest {
 
         when(products.selectDetail(91L, "ON_SALE")).thenReturn(new ProductDetailRow(
                 91L, "ITEM-91", "另一个商品", null, null, "images/missing.png",
-                new BigDecimal("8.00"), 3, 8L, "猫类", 9L, "宠物"));
+                new BigDecimal("8.00"), 3, 8L, "猫类", 9L, "宠物",
+                null, null, null, null));
         mvc.perform(get("/product").param("id", "91"))
                 .andExpect(status().isOk())
                 .andExpect(xpath("//*[@id='detail-name']").string("另一个商品"))
@@ -144,7 +147,8 @@ class ProductDetailMvcTest {
     void galleryTechnicalFailureReturns500RatherThanAnEmptyGallery() throws Exception {
         when(products.selectDetail(10L, "ON_SALE")).thenReturn(new ProductDetailRow(
                 10L, "TEST-10", "样品", null, null, "images/logo.png",
-                new BigDecimal("7.00"), 2, 5L, "鸟类", 6L, "用品"));
+                new BigDecimal("7.00"), 2, 5L, "鸟类", 6L, "用品",
+                null, null, null, null));
         when(products.selectGallery(10L)).thenThrow(new DataAccessResourceFailureException("private gallery SQL"));
         mvc.perform(get("/product").param("id", "10"))
                 .andExpect(status().isInternalServerError())

@@ -7,7 +7,7 @@ if [[ ! -f target/mypetstore-ssm-0.0.1-SNAPSHOT.jar ]]; then
   print -u2 -- "Build the application first: ./scripts/mvn27 clean verify"
   exit 1
 fi
-export PETSTORE_DB_URL="${PETSTORE_DB_URL:-jdbc:mysql://127.0.0.1:3306/MyPetStore}"
+export PETSTORE_DB_URL="${PETSTORE_DB_URL:-jdbc:mysql://127.0.0.1:3307/MyPetStore?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}"
 export PETSTORE_DB_USERNAME="${PETSTORE_DB_USERNAME:-root}"
 if [[ -z "${PETSTORE_DB_PASSWORD+x}" ]]; then
   if [[ ! -r .local/mysql-password ]]; then

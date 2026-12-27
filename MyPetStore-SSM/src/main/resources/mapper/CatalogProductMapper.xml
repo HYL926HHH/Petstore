@@ -39,7 +39,8 @@
 
     <select id="selectDetail" resultType="com.mypetstore.catalog.ProductDetailRow">
         SELECT p.id, p.sku, p.name, p.summary, p.description, p.cover_image AS coverImage, p.price, p.stock,
-               root.id AS rootId, root.name AS rootName, child.id AS childId, child.name AS childName
+               root.id AS rootId, root.name AS rootName, child.id AS childId, child.name AS childName,
+               p.age_text AS ageText, p.temperament, p.vaccinated, p.weight_kg AS weightKg
         FROM product p
         JOIN category child ON child.id = p.category_id
         LEFT JOIN category root ON root.id = child.parent_id AND root.parent_id IS NULL

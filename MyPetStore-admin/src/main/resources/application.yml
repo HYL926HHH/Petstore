@@ -11,9 +11,9 @@ spring:
   application:
     name: MyPetStore-admin
   datasource:
-    url: jdbc:mysql://localhost:3307/MyPetStore?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
-    username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:root}
+    url: ${PETSTORE_DB_URL:jdbc:mysql://127.0.0.1:3307/MyPetStore?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    username: ${PETSTORE_DB_USERNAME:${DB_USERNAME:root}}
+    password: ${PETSTORE_DB_PASSWORD:${DB_PASSWORD:root}}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       # 数据库暂时不可用时仍允许管理端启动，首页会显示未连接。
@@ -35,3 +35,4 @@ mybatis-plus:
 
 mypetstore:
   database-name: MyPetStore
+  photo-dir: ${PETSTORE_PHOTO_DIR:}

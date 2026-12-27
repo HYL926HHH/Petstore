@@ -44,6 +44,25 @@
                 <h1 id="detail-name" th:text="${product.name()}">商品名称</h1>
                 <p class="detail-sku">SKU <span th:text="${product.sku()}">商品编号</span></p>
                 <p class="detail-summary" th:text="${#strings.isEmpty(product.summary()) ? '暂无商品简介。' : product.summary()}">商品简介</p>
+                <dl class="detail-attrs"
+                    th:if="${!#strings.isEmpty(product.ageText()) or !#strings.isEmpty(product.temperament()) or product.vaccinated() != null or product.weightKg() != null}">
+                    <div th:if="${!#strings.isEmpty(product.ageText())}">
+                        <dt>年龄</dt>
+                        <dd th:text="${product.ageText()}">年龄</dd>
+                    </div>
+                    <div th:if="${!#strings.isEmpty(product.temperament())}">
+                        <dt>性格</dt>
+                        <dd th:text="${product.temperament()}">性格</dd>
+                    </div>
+                    <div th:if="${product.vaccinated() != null}">
+                        <dt>疫苗</dt>
+                        <dd th:text="${product.vaccinated()} ? '已打' : '未打'">疫苗</dd>
+                    </div>
+                    <div th:if="${product.weightKg() != null}">
+                        <dt>体重</dt>
+                        <dd th:text="${#numbers.formatDecimal(product.weightKg(), 1, 'NONE', 2, 'POINT') + ' kg'}">体重</dd>
+                    </div>
+                </dl>
                 <div class="detail-price-stock">
                     <strong class="detail-price"
                             th:text="${'¥' + #numbers.formatDecimal(product.price(), 1, 'NONE', 2, 'POINT')}">商品价格</strong>

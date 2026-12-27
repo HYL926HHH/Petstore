@@ -1,15 +1,16 @@
 :root {
-    color: #4d5d78;
-    background: #e0e5ec;
-    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    --ink: #4d5d78;
-    --muted: #8b99b0;
-    --accent: #6b8cba;
-    --accent-deep: #56739f;
-    --bg: #e0e5ec;
-    --fill: rgba(163, 177, 198, 0.2);
-    --glass: linear-gradient(145deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.22));
-    --line: rgba(255, 255, 255, 0.8);
+    color: #20252c;
+    background: #f3f3f1;
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --ink: #20252c;
+    --muted: #4f5861;
+    --accent: #17589c;
+    --accent-deep: #0d3e75;
+    --gold: #c4a642;
+    --bg: #f3f3f1;
+    --fill: #edf2f8;
+    --glass: #fff;
+    --line: #e2e4e6;
 }
 
 body,
@@ -18,7 +19,8 @@ body.console,
     margin: 0;
     min-height: 100vh;
     color: var(--ink);
-    background: linear-gradient(145deg, #e8edf4 0%, #e0e5ec 52%, #d8dee8 100%);
+    background: var(--bg);
+    font: 1rem/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 body {
@@ -26,25 +28,30 @@ body {
     place-items: center;
 }
 
+a { color: var(--accent-deep); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:is(a, button, input, select, textarea):focus-visible {
+    outline: 3px solid var(--gold);
+    outline-offset: 3px;
+}
+
 .panel {
     width: min(640px, calc(100% - 32px));
     padding: 40px 36px;
-    background: var(--glass);
+    background: #fff;
     border: 1px solid var(--line);
-    border-radius: 28px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 50px rgba(163, 177, 198, 0.6);
-    backdrop-filter: blur(18px);
 }
 
 .eyebrow {
     margin: 0 0 8px;
-    color: var(--accent);
+    color: #796422;
     font-size: 13px;
     letter-spacing: 0.08em;
 }
 
 h1 {
     margin: 0;
+    color: var(--accent-deep);
     font-size: 32px;
     font-weight: 650;
 }
@@ -65,7 +72,7 @@ h1 {
     justify-content: space-between;
     gap: 16px;
     padding: 12px 0;
-    border-top: 1px solid rgba(163, 177, 198, 0.35);
+    border-top: 1px solid var(--line);
 }
 
 .facts dt,
@@ -101,10 +108,9 @@ input[type="password"] {
     margin-bottom: 16px;
     padding: 10px 12px;
     border: 1px solid var(--line);
-    border-radius: 10px;
     font: inherit;
     color: var(--ink);
-    background: var(--fill);
+    background: #fff;
 }
 
 button,
@@ -112,25 +118,22 @@ button,
 .photo-pick span {
     position: relative;
     overflow: hidden;
-    transition: transform 0.55s cubic-bezier(0.16, 0.84, 0.28, 1), background 0.45s ease, color 0.45s ease;
-}
-
-button:active,
-.side-nav a:active,
-.photo-pick span:active {
-    transform: scale(0.96);
-    transition-delay: 0.12s;
+    transition: background 0.2s ease, color 0.2s ease;
 }
 
 button {
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 999px;
+    border: 0;
     padding: 10px 18px;
-    background: linear-gradient(145deg, #7c9cc7, #6384b4);
+    background: var(--accent);
     color: #ffffff;
     font: inherit;
+    font-weight: 650;
+    white-space: nowrap;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 10px 28px rgba(107, 140, 186, 0.4);
+}
+
+button:hover {
+    background: var(--accent-deep);
 }
 
 .droplet-clip {
@@ -141,7 +144,7 @@ button {
 }
 
 .droplet-free .droplet {
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(107, 140, 186, 0.32) 40%, transparent 70%);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(23, 88, 156, 0.28) 40%, transparent 70%);
 }
 
 .droplet {
@@ -149,7 +152,7 @@ button {
     z-index: 2;
     border-radius: 50%;
     pointer-events: none;
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, rgba(107, 140, 186, 0.5) 36%, rgba(86, 115, 159, 0.22) 56%, transparent 72%);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, rgba(23, 88, 156, 0.42) 36%, rgba(196, 166, 66, 0.22) 56%, transparent 72%);
     transform: translate(-50%, -50%) scale(0.08);
     animation: droplet 0.86s cubic-bezier(0.16, 0.72, 0.24, 1) 0.08s both;
 }
@@ -171,55 +174,13 @@ button {
 .login-page {
     display: grid;
     place-items: center;
-}
-
-.login-page::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    pointer-events: none;
-    background: #e0e5ec;
-    animation: veil-lift 2.4s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    padding: 24px;
 }
 
 .login-stack,
 .login-page > .login-card {
     width: 420px;
     max-width: calc(100vw - 48px);
-    animation: card-rise 2.2s cubic-bezier(0.22, 0.61, 0.36, 1) 0.5s both;
-}
-
-@keyframes veil-lift {
-    0% {
-        opacity: 1;
-    }
-    100% {
-        opacity: 0;
-    }
-}
-
-@keyframes card-rise {
-    0% {
-        opacity: 0;
-        transform: translateY(28px) scale(0.97);
-    }
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .login-page::before,
-    .login-stack,
-    .login-page > .login-card {
-        animation: none;
-    }
-
-    .login-page::before {
-        display: none;
-    }
 }
 
 .login-card {
@@ -228,13 +189,8 @@ button {
     box-sizing: border-box;
     overflow: auto;
     padding: 52px 34px 36px;
-    background: var(--glass);
+    background: #fff;
     border: 1px solid var(--line);
-    border-radius: 36px;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        0 24px 70px rgba(163, 177, 198, 0.65);
-    backdrop-filter: blur(22px);
 }
 
 .login-avatar {
@@ -243,10 +199,8 @@ button {
     margin: 0 auto 40px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
     background: var(--fill);
     color: var(--accent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 28px rgba(163, 177, 198, 0.55);
 }
 
 .login-field {
@@ -257,10 +211,8 @@ button {
     margin-bottom: 18px;
     padding: 0 18px;
     border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--fill);
+    background: #fff;
     color: var(--accent);
-    box-shadow: inset 3px 3px 7px rgba(163, 177, 198, 0.55), inset -3px -3px 7px rgba(255, 255, 255, 0.9);
 }
 
 .login-page .login-field input {
@@ -298,8 +250,7 @@ button {
     padding: 0;
     display: grid;
     place-items: center;
-    border: 2px solid rgba(255, 255, 255, 0.75);
-    border-radius: 50%;
+    border: 1px solid var(--line);
     background: var(--fill);
     color: var(--accent);
     cursor: pointer;
@@ -307,7 +258,7 @@ button {
 
 .login-page .avatar-choice.selected {
     border-color: var(--accent);
-    background: rgba(107, 140, 186, 0.2);
+    background: #edf2f8;
 }
 
 body.console {
@@ -315,8 +266,8 @@ body.console {
     align-items: stretch;
     justify-content: flex-start;
     box-sizing: border-box;
-    padding: 18px;
-    gap: 18px;
+    padding: 20px;
+    gap: 16px;
 }
 
 .side {
@@ -324,46 +275,46 @@ body.console {
     flex: none;
     display: flex;
     flex-direction: column;
-    padding: 28px 18px 20px;
-    border-radius: 32px;
-    background: var(--glass);
+    padding: 24px 16px 20px;
+    background: #fff;
     border: 1px solid var(--line);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 24px 60px rgba(163, 177, 198, 0.6);
-    backdrop-filter: blur(22px);
 }
 
 .brand {
     margin: 0 12px;
+    color: var(--accent-deep);
     font-size: 22px;
     font-weight: 700;
 }
 
 .brand-sub {
     margin: 4px 12px 24px;
-    color: var(--muted);
+    color: #796422;
     font-size: 13px;
 }
 
 .side-nav {
     display: grid;
-    gap: 6px;
+    gap: 4px;
 }
 
 .side-nav a {
     padding: 10px 14px;
-    border-radius: 999px;
     color: var(--ink);
     text-decoration: none;
 }
 
 .side-nav a:hover {
     background: var(--fill);
-    color: var(--accent);
+    color: var(--accent-deep);
+    text-decoration: none;
 }
 
 .side-nav a.active {
-    background: linear-gradient(145deg, #7c9cc7, #6384b4);
-    color: #ffffff;
+    color: var(--accent-deep);
+    background: #edf2f8;
+    border-inline-start: 3px solid var(--gold);
+    font-weight: 650;
 }
 
 .side form {
@@ -373,14 +324,18 @@ body.console {
 .side-logout {
     width: 100%;
     background: var(--fill);
-    color: var(--ink);
+    color: var(--accent-deep);
     border: 1px solid var(--line);
+}
+
+.side-logout:hover {
+    background: #e2eaf4;
 }
 
 .workspace {
     flex: 1;
     min-width: 0;
-    padding: 28px 32px 40px;
+    padding: 8px 8px 24px;
 }
 
 .topbar {
@@ -388,6 +343,9 @@ body.console {
     align-items: center;
     justify-content: space-between;
     margin-bottom: 22px;
+    padding: 18px 20px;
+    background: #fff;
+    border-bottom: 3px solid var(--gold);
 }
 
 .topbar h1 {
@@ -396,10 +354,8 @@ body.console {
 
 .who {
     margin: 0;
-    padding: 8px 14px;
-    border-radius: 999px;
+    padding: 6px 10px;
     background: var(--fill);
-    border: 1px solid var(--line);
 }
 
 .stat-row,
@@ -431,16 +387,13 @@ body.console {
 .panel-block,
 .who,
 .toast {
-    background: var(--glass);
+    background: #fff;
     border: 1px solid var(--line);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 46px rgba(163, 177, 198, 0.55);
-    backdrop-filter: blur(18px);
 }
 
 .stat-card,
 .panel-block {
     padding: 20px 22px;
-    border-radius: 28px;
     min-width: 0;
 }
 
@@ -453,12 +406,14 @@ body.console {
 .stat-card strong {
     display: block;
     margin: 8px 0 4px;
+    color: var(--accent-deep);
     font-size: 26px;
     overflow-wrap: anywhere;
 }
 
 .panel-block h2 {
     margin: 0 0 14px;
+    color: var(--accent-deep);
     font-size: 18px;
 }
 
@@ -479,7 +434,7 @@ body.console {
     justify-content: space-between;
     gap: 12px;
     padding: 10px 0;
-    border-top: 1px solid rgba(163, 177, 198, 0.35);
+    border-top: 1px solid var(--line);
 }
 
 .plain-list small {
@@ -505,10 +460,15 @@ body.console {
 .orders th,
 .orders td {
     padding: 10px 8px;
-    border-top: 1px solid rgba(163, 177, 198, 0.35);
+    border-top: 1px solid var(--line);
     text-align: left;
     font-weight: 500;
     vertical-align: top;
+}
+
+.orders th {
+    background: #edf2f8;
+    color: var(--accent-deep);
 }
 
 .orders small {
@@ -519,19 +479,18 @@ body.console {
 
 .ship-status {
     display: inline-block;
-    padding: 4px 12px;
-    border-radius: 999px;
+    padding: 4px 10px;
     background: var(--fill);
     color: var(--ink);
 }
 
 .ship-status.wait {
-    background: rgba(163, 177, 198, 0.3);
-    color: #6f7f99;
+    background: #edf2f8;
+    color: #742d1b;
 }
 
 .ship-status.done {
-    background: linear-gradient(145deg, #7c9cc7, #6384b4);
+    background: var(--accent);
     color: #ffffff;
 }
 
@@ -564,20 +523,20 @@ body.console {
     width: 72px;
     height: 36px;
     padding: 0 12px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--fill);
+    border: 1px solid var(--line);
+    background: #fff;
     color: var(--ink);
     font: inherit;
 }
 
 .ship-button {
+    flex: none;
     height: 36px;
     padding: 0 16px;
     border: 0;
-    border-radius: 999px;
-    background: linear-gradient(145deg, #7c9cc7, #6384b4);
+    background: var(--accent);
     color: #ffffff;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -590,10 +549,9 @@ body.console {
 .category-kicker {
     display: inline-block;
     margin: 0 0 10px;
-    padding: 4px 12px;
-    border-radius: 999px;
-    background: rgba(107, 140, 186, 0.16);
-    color: var(--accent);
+    padding: 4px 10px;
+    background: #edf2f8;
+    color: var(--accent-deep);
     font-size: 13px;
 }
 
@@ -667,9 +625,8 @@ body.console {
     width: fit-content;
     min-height: 40px;
     padding: 0 16px;
-    border-radius: 999px;
     background: var(--fill);
-    color: var(--ink);
+    color: var(--accent-deep);
     cursor: pointer;
 }
 
@@ -677,23 +634,21 @@ body.console {
     width: 160px;
     height: 120px;
     object-fit: cover;
-    border-radius: 16px;
+    background: #edf1f3;
 }
 
 .pet-photo {
     width: 100%;
     height: 180px;
     object-fit: cover;
-    border-radius: 18px;
     margin-bottom: 12px;
-    background: rgba(255, 255, 255, 0.45);
+    background: #edf1f3;
 }
 
 .login-submit {
     width: 100%;
     height: 52px;
     margin-top: 10px;
-    border-radius: 999px;
 }
 
 .login-links {
@@ -712,14 +667,13 @@ body.console {
     text-align: center;
     background: transparent;
     border: 0;
-    border-radius: 0;
-    box-shadow: none;
     width: auto;
     height: auto;
     margin: 0;
     padding: 8px 0;
     font: inherit;
     font-size: 14px;
+    font-weight: 400;
     cursor: pointer;
 }
 
@@ -727,6 +681,7 @@ body.console {
 .login-page .login-link-button:hover,
 .login-page .login-link-button[aria-expanded="true"] {
     color: var(--accent);
+    background: transparent;
 }
 
 .login-back {
@@ -757,12 +712,9 @@ body.console {
     margin: 0;
     padding: 18px 28px;
     transform: translate(-50%, -50%);
-    background: rgba(224, 229, 236, 0.94);
-    color: var(--accent);
+    background: #fff;
+    color: #8e261b;
     border: 1px solid var(--line);
-    border-radius: 22px;
-    box-shadow: 0 16px 40px rgba(163, 177, 198, 0.6);
-    backdrop-filter: blur(16px);
     animation: toast-hide 0.45s ease 2.1s forwards;
 }
 
