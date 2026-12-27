@@ -216,7 +216,28 @@ CREATE TABLE sales_order_item (
     CONSTRAINT ck_order_item_amount CHECK (line_amount > 0 AND line_amount = unit_price * quantity)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单商品快照与金额明细';
 
--- ===== 七张表的统一结构结束 =====
+-- 8. 社区评论：parent_id 为空是主题评论，非空表示回复；thread_id 指向所属主题。
+CREATE TABLE community_comment (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    parent_id BIGINT NULL COMMENT '空表示主题评论，非空表示回复该评论',
+    thread_id BIGINT NULL COMMENT '主题评论编号；主题评论插入后回填为自身 id',
+    content VARCHAR(500) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_community_thread_created (thread_id, created_at, id),
+    KEY idx_community_parent (parent_id),
+    KEY idx_community_created (created_at, id),
+    CONSTRAINT fk_community_user FOREIGN KEY (user_id) REFERENCES store_user (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_community_parent FOREIGN KEY (parent_id) REFERENCES community_comment (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_community_thread FOREIGN KEY (thread_id) REFERENCES community_comment (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT ck_community_content CHECK (CHAR_LENGTH(TRIM(content)) BETWEEN 1 AND 500)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='社区评论与回复';
+
+-- ===== 统一表结构结束 =====
 
 -- Service仍需保证：只允许二级分类归属商品、禁止三级/循环分类、角色与所有权、
 -- 购物车最多20种、用户行锁、库存和version更新、状态迁移、订单合计等于明细合计。

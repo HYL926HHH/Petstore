@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 社区交流</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+</head>
+<body class="community-page">
+<div class="home-shell">
+    <header th:replace="~{catalog/fragments :: header('community', '', null)}"></header>
+    <main class="community-main">
+        <div class="community-intro">
+            <h1>社区交流</h1>
+            <p>分享养宠经验，也可以回复其他用户的评论。</p>
+        </div>
+
+        <section class="community-composer" aria-labelledby="composer-title">
+            <h2 id="composer-title">发表评论</h2>
+            <form th:if="${customerDisplayName != null}" th:action="@{/community/comments}" method="post">
+                <label for="community-content">评论内容</label>
+                <textarea id="community-content" name="content" maxlength="500" rows="4"
+                          required="required" placeholder="写下你想说的话"></textarea>
+                <button class="home-primary" type="submit">发表评论</button>
+            </form>
+            <p class="community-login" th:unless="${customerDisplayName != null}">
+                <a th:href="@{/login(returnTo='/community')}">登录后发表评论</a>
+            </p>
+        </section>
+
+        <section class="community-board" aria-labelledby="board-title">
+            <h2 id="board-title">全部讨论</h2>
+            <p class="empty-state" th:if="${#lists.isEmpty(threads)}">还没有评论，来发表第一条吧。</p>
+            <article class="community-thread" th:each="thread : ${threads}" th:id="|comment-${thread.id()}|">
+                <header class="community-meta">
+                    <strong th:text="${thread.author()}">用户</strong>
+                    <time th:text="${thread.createdAt()}">时间</time>
+                </header>
+                <p class="community-content" th:text="${thread.content()}">评论内容</p>
+                <form class="community-reply-form" th:if="${customerDisplayName != null}"
+                      th:action="@{/community/replies}" method="post">
+                    <input type="hidden" name="parentId" th:value="${thread.id()}" />
+                    <label th:for="|reply-${thread.id()}|">回复这条评论</label>
+                    <textarea th:id="|reply-${thread.id()}|" name="content" maxlength="500" rows="2"
+                              required="required" placeholder="回复这位用户"></textarea>
+                    <button type="submit">回复</button>
+                </form>
+                <ol class="community-replies" th:unless="${#lists.isEmpty(thread.replies())}">
+                    <li th:each="reply : ${thread.replies()}" th:id="|comment-${reply.id()}|">
+                        <header class="community-meta">
+                            <strong th:text="${reply.author()}">用户</strong>
+                            <span>回复</span>
+                            <em th:text="${reply.replyTo()}">对方</em>
+                            <time th:text="${reply.createdAt()}">时间</time>
+                        </header>
+                        <p class="community-content" th:text="${reply.content()}">回复内容</p>
+                        <form class="community-reply-form" th:if="${customerDisplayName != null}"
+                              th:action="@{/community/replies}" method="post">
+                            <input type="hidden" name="parentId" th:value="${reply.id()}" />
+                            <label th:for="|reply-${reply.id()}|">回复这条评论</label>
+                            <textarea th:id="|reply-${reply.id()}|" name="content" maxlength="500" rows="2"
+                                      required="required" th:placeholder="|回复 ${reply.author()}|"></textarea>
+                            <button type="submit">回复</button>
+                        </form>
+                    </li>
+                </ol>
+            </article>
+        </section>
+    </main>
+    <footer class="home-footer">
+        <a class="brand" th:href="@{/main}"><img th:src="@{/images/logo.png}" alt="" />MyPetStore</a>
+        <span>陪它好好生活</span>
+    </footer>
+</div>
+</body>
+</html>

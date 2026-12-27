@@ -10,6 +10,7 @@
         <nav class="top-actions" aria-label="主导航">
             <a th:href="@{/main}" th:attr="aria-current=${active == 'main' ? 'page' : null}">首页</a>
             <a th:href="@{/category}" th:attr="aria-current=${active == 'category' ? 'page' : null}">选购</a>
+            <a th:href="@{/community}" th:attr="aria-current=${active == 'community' ? 'page' : null}">社区</a>
             <a th:href="@{/orders}" th:attr="aria-current=${active == 'orders' ? 'page' : null}">订单</a>
             <a th:href="@{/orders}">我的</a>
             <a class="cart-link" th:href="@{/cart}" th:attr="aria-current=${active == 'cart' ? 'page' : null}">

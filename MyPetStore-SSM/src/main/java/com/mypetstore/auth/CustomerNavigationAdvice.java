@@ -13,6 +13,7 @@ import com.mypetstore.cart.CartService;
 import com.mypetstore.catalog.CategoryController;
 import com.mypetstore.catalog.HomeController;
 import com.mypetstore.catalog.ProductDetailController;
+import com.mypetstore.community.CommunityController;
 import com.mypetstore.order.CheckoutController;
 import com.mypetstore.order.OrderController;
 import com.mypetstore.order.OrderPaymentController;
@@ -23,7 +24,8 @@ import static com.mypetstore.order.OrderRouteConfiguration.CREATE_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.PAYMENT_PATH;
 
 @ControllerAdvice(assignableTypes = {
-        HomeController.class, CategoryController.class, ProductDetailController.class, CartController.class,
+        HomeController.class, CategoryController.class, ProductDetailController.class, CommunityController.class,
+        CartController.class,
         CheckoutController.class, OrderController.class, OrderPaymentController.class
 })
 class CustomerNavigationAdvice {

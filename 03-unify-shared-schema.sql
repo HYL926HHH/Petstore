@@ -40,3 +40,23 @@ SET @sql := IF(@exist = 0,
     'ALTER TABLE product ADD COLUMN weight_kg DECIMAL(6,2) NULL COMMENT ''管理端宠物体重千克，可空'' AFTER vaccinated',
     'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS community_comment (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    parent_id BIGINT NULL COMMENT '空表示主题评论，非空表示回复该评论',
+    thread_id BIGINT NULL COMMENT '主题评论编号；主题评论插入后回填为自身 id',
+    content VARCHAR(500) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_community_thread_created (thread_id, created_at, id),
+    KEY idx_community_parent (parent_id),
+    KEY idx_community_created (created_at, id),
+    CONSTRAINT fk_community_user FOREIGN KEY (user_id) REFERENCES store_user (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_community_parent FOREIGN KEY (parent_id) REFERENCES community_comment (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_community_thread FOREIGN KEY (thread_id) REFERENCES community_comment (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT ck_community_content CHECK (CHAR_LENGTH(TRIM(content)) BETWEEN 1 AND 500)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='社区评论与回复';

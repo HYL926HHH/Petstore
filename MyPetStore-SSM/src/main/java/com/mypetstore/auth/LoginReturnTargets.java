@@ -23,6 +23,8 @@ import com.mypetstore.web.DecimalFormInput;
 import com.mypetstore.web.TextInput;
 
 import static com.mypetstore.cart.CartRouteConfiguration.ADD_ITEM_PATH;
+import static com.mypetstore.community.CommunityRouteConfiguration.COMMENT_PATH;
+import static com.mypetstore.community.CommunityRouteConfiguration.REPLY_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.DETAIL_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.ORDERS_PATH;
 import static com.mypetstore.order.OrderRouteConfiguration.PAYMENT_PATH;
@@ -81,6 +83,8 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
                 } else {
                     clearReturnTarget(request);
                 }
+            } else if (COMMENT_PATH.equals(matched.path()) || REPLY_PATH.equals(matched.path())) {
+                rememberPublicTarget(request, "/community");
             } else {
                 clearReturnTarget(request);
             }
@@ -164,7 +168,7 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
             }
             Map<String, String> query = parseQuery(uri.getRawQuery());
             boolean valid = switch (uri.getRawPath()) {
-                case "/main", "/demo/product" -> query.isEmpty();
+                case "/main", "/community", "/demo/product" -> query.isEmpty();
                 case "/product" -> query.size() == 1 && query.containsKey("id") && validId(query.get("id"));
                 case "/category" -> categoryQuery(query);
                 default -> false;

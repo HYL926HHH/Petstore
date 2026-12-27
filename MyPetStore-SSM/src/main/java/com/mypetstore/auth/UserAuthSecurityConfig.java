@@ -27,7 +27,7 @@ import org.springframework.web.servlet.ViewResolver;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class UserAuthSecurityConfig {
-    private static final String[] PUBLIC_READS = {"/main", "/category", "/product", "/demo/product",
+    private static final String[] PUBLIC_READS = {"/main", "/category", "/product", "/community", "/demo/product",
             "/css/**", "/images/**", "/js/**", "/pet-photos/**"};
     private static final ProtectedCustomerRoute LOGOUT =
             new ProtectedCustomerRoute(HttpMethod.POST, "/logout", "ROLE_CUSTOMER");
