@@ -168,7 +168,7 @@ final class LoginReturnTargets implements AuthenticationEntryPoint, Authenticati
             }
             Map<String, String> query = parseQuery(uri.getRawQuery());
             boolean valid = switch (uri.getRawPath()) {
-                case "/main", "/community", "/demo/product" -> query.isEmpty();
+                case "/", "/main", "/community", "/demo/product" -> query.isEmpty();
                 case "/product" -> query.size() == 1 && query.containsKey("id") && validId(query.get("id"));
                 case "/category" -> categoryQuery(query);
                 default -> false;

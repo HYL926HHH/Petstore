@@ -1,6 +1,8 @@
 server:
   port: 8081
+  forward-headers-strategy: framework
   servlet:
+    context-path: /admin
     session:
       cookie:
         name: PETSTORE_ADMIN_SESSION

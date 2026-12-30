@@ -21,7 +21,7 @@ class HomePageTest {
 
     @Test
     void homePageNamesTheSharedDatabase() {
-        ResponseEntity<String> response = restTemplate.getForEntity("/login", String.class);
+        ResponseEntity<String> response = restTemplate.getForEntity("/admin/login", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).contains("MyPetStore");

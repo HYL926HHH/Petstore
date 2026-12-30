@@ -27,7 +27,7 @@ import org.springframework.web.servlet.ViewResolver;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class UserAuthSecurityConfig {
-    private static final String[] PUBLIC_READS = {"/main", "/category", "/product", "/community", "/demo/product",
+    private static final String[] PUBLIC_READS = {"/", "/main", "/category", "/product", "/community", "/demo/product",
             "/css/**", "/images/**", "/js/**", "/pet-photos/**"};
     private static final ProtectedCustomerRoute LOGOUT =
             new ProtectedCustomerRoute(HttpMethod.POST, "/logout", "ROLE_CUSTOMER");
@@ -50,12 +50,14 @@ public class UserAuthSecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_READS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/login", "/logout").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/logout").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/login").permitAll();
+                        .requestMatchers(HttpMethod.POST, "/login").permitAll()
+                        .requestMatchers("/admin", "/admin/**").permitAll();
                     rules.forEach(rule -> requests.requestMatchers(rule.matcher()).hasAuthority(rule.route().authority()));
                     requests.anyRequest().denyAll();
                 })
                 .authenticationManager(userAuthenticationManager)
-                .csrf(csrf -> csrf.csrfTokenRepository(new HttpSessionCsrfTokenRepository()))
+                .csrf(csrf -> csrf.csrfTokenRepository(new HttpSessionCsrfTokenRepository())
+                        .ignoringRequestMatchers("/admin", "/admin/**"))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(new Http403ForbiddenEntryPoint())
                         .accessDeniedHandler(loginResponses))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))

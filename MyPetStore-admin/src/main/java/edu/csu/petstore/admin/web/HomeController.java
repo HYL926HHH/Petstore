@@ -3,6 +3,7 @@ package edu.csu.petstore.admin.web;
 import edu.csu.petstore.admin.account.AdminCenterService;
 import edu.csu.petstore.admin.account.AdminPrincipal;
 import edu.csu.petstore.admin.category.CategoryBoardService;
+import edu.csu.petstore.admin.community.CommunityAdminService;
 import edu.csu.petstore.admin.dashboard.DashboardService;
 import edu.csu.petstore.admin.order.OrderAdminService;
 import edu.csu.petstore.admin.product.ProductAdminService;
@@ -25,7 +26,8 @@ public class HomeController {
             "product", "宠物管理",
             "order", "订单发货",
             "stock", "库存补货",
-            "user", "用户账号"
+            "user", "用户账号",
+            "community", "社区评论"
     );
 
     private final DashboardService dashboardService;
@@ -34,6 +36,7 @@ public class HomeController {
     private final OrderAdminService orderAdminService;
     private final StockAdminService stockAdminService;
     private final UserAdminService userAdminService;
+    private final CommunityAdminService communityAdminService;
     private final AdminCenterService adminCenterService;
 
     public HomeController(DashboardService dashboardService,
@@ -42,6 +45,7 @@ public class HomeController {
                           OrderAdminService orderAdminService,
                           StockAdminService stockAdminService,
                           UserAdminService userAdminService,
+                          CommunityAdminService communityAdminService,
                           AdminCenterService adminCenterService) {
         this.dashboardService = dashboardService;
         this.categoryBoardService = categoryBoardService;
@@ -49,6 +53,7 @@ public class HomeController {
         this.orderAdminService = orderAdminService;
         this.stockAdminService = stockAdminService;
         this.userAdminService = userAdminService;
+        this.communityAdminService = communityAdminService;
         this.adminCenterService = adminCenterService;
     }
 
@@ -89,6 +94,12 @@ public class HomeController {
             model.addAttribute("accounts", userAdminService.load());
             model.addAttribute("sectionTitle", "用户账号");
             model.addAttribute("active", "user");
+            return "home";
+        }
+        if ("community".equals(code)) {
+            model.addAttribute("communityBoard", communityAdminService.load());
+            model.addAttribute("sectionTitle", "社区评论");
+            model.addAttribute("active", "community");
             return "home";
         }
         if ("profile".equals(code)) {

@@ -32,6 +32,48 @@
 .login-field .login-error { margin: 0; }
 .login-guest { display: inline-block; margin-top: 16px; }
 
+.entry-page {
+    min-height: 100vh;
+    background: var(--catalog-paper);
+}
+.entry-shell {
+    width: min(720px, calc(100% - 40px));
+    margin: 48px auto;
+    padding: 28px;
+    background: #fff;
+}
+.entry-shell h1 { margin: 24px 0 8px; color: var(--catalog-deep); }
+.entry-shell p { margin: 0; color: #4f5861; }
+.role-dialog {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(13, 62, 117, .42);
+}
+.role-card {
+    width: min(420px, 100%);
+    padding: 28px;
+    background: #fff;
+    border-top: 3px solid var(--catalog-gold);
+}
+.role-card h2 { margin: 0 0 8px; color: var(--catalog-deep); }
+.role-card p { margin: 0 0 18px; color: #4f5861; }
+.role-actions { display: grid; gap: 10px; }
+.role-admin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 8px 18px;
+    border: 1px solid var(--catalog-blue);
+    color: var(--catalog-deep);
+    background: #edf2f8;
+    font-weight: 650;
+}
+.entry-guest { display: inline-block; margin-top: 16px; }
+
 @media (max-width: 680px) {
     .login-shell { grid-template-columns: minmax(0, 1fr); }
     .login-visual { display: none; }

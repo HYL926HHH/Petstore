@@ -23,6 +23,7 @@ server:
 mypetstore:
   database-name: MyPetStore
   photo-dir: ${PETSTORE_PHOTO_DIR:}
+  admin-origin: ${PETSTORE_ADMIN_ORIGIN:http://127.0.0.1:8081}
 
 logging:
   level:

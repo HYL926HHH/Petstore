@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MyPetStore | 选择身份</title>
+    <link rel="stylesheet" th:href="@{/css/catalog.css}" />
+    <link rel="stylesheet" th:href="@{/css/login.css}" />
+</head>
+<body class="entry-page">
+<main class="entry-shell">
+    <a class="brand" th:href="@{/}">
+        <img th:src="@{/images/logo.png}" alt="" />
+        <span><b>MyPetStore</b><small>陪它好好生活</small></span>
+    </a>
+    <h1>请选择进入方式</h1>
+    <p>用户进入商城，管理员进入后台。</p>
+</main>
+<div class="role-dialog" role="dialog" aria-modal="true" aria-labelledby="role-title">
+    <div class="role-card">
+        <h2 id="role-title">请选择身份</h2>
+        <p>打开应用后，先选择用户或管理员，再进入对应登录页。</p>
+        <div class="role-actions">
+            <a class="home-primary" th:href="@{/login}">我是用户</a>
+            <a class="role-admin" th:href="@{/admin/login}">我是管理员</a>
+        </div>
+        <a class="entry-guest" th:href="@{/main}">先以游客逛商城</a>
+    </div>
+</div>
+</body>
+</html>

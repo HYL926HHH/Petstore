@@ -123,7 +123,8 @@ class AdminLoginTest {
 
     private HttpResponse<String> send(HttpClient client, String method, String path, String body, String cookie)
             throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        String requestPath = path.startsWith("/admin") ? path : "/admin" + (path.startsWith("/") ? path : "/" + path);
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + requestPath));
         if (cookie != null) {
             request.header("Cookie", cookie);
         }
